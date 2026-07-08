@@ -27,14 +27,14 @@ When an AI agent (such as Claude Code, Opencode, Antigravity, Mimo, or Qwen CLI)
 ```
 [User Request]
       │
-      �: �
-1. CLAUDE.md (Root) ──�: � Loads global rules and triggers Routing Classifier
+      ▼
+1. CLAUDE.md (Root) ── Loads global rules and triggers Routing Classifier
       │
-      �: �
-2. registry.md (Root) ──�: � Maps query to the selected environment folder
+      ▼
+2. registry.md (Root) ── Maps query to the selected environment folder
       │
-      �: �
-3. <env>/CLAUDE.md ──�: � Transitions agent's role and loads local rules
+      ▼
+3. <env>/CLAUDE.md ── Transitions agent's role and loads local rules
 ```
 
 1. **`CLAUDE.md` (Constitution)**: Defines the active agent role, ACI (Poka-yoke) path policies, guardrails, and links to available skills.
@@ -69,8 +69,14 @@ The skeletal layout of the workspace is designed to be clean and modular:
     ├── CLAUDE.md          ← Local second brain constitution (Curator role)
     ├── registry.md        ← Note index inside individual/
     ├── MEMORY.md          ← Stateful session-to-session memory
+    ├── 01_Core_Context/   ← User profile, projects, preferences
+    ├── inbox/             ← Incoming raw drafts
+    ├── notes/             ← Processed evergreen notes
+    ├── projects/          ← Active pet projects
+    ├── archive/           ← Closed notes and projects
+    ├── logs/              ← Daily insights and project logs
     ├── skills/            ← Local capture skills (note-capture)
-    └── inbox/             ← Incoming raw drafts
+    └── templates/         ← Local templates
 ```
 
 ## 4. How to Add Custom commands
@@ -87,5 +93,3 @@ Unlike some CLI tools that use `/command` syntax, LoomRoute commands are intenti
 
 *   **System Slash Commands:** Terminal environments and IDE wrappers (like OpenCode Zen or Claude Code) have their own built-in commands prefixed with a slash (e.g., `/clear`, `/exit`, `/export`). These are intercepted at the GUI/client level.
 *   **LoomRoute Commands:** By using plain words (e.g., `troubleshoot`), the command bypasses client-level UI interception, goes straight to the AI agent as text, and triggers the corresponding workspace rules.
-
-

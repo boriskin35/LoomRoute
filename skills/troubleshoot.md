@@ -1,4 +1,4 @@
-﻿# Skill: Troubleshooter: Step-by-Step Debugging
+# Skill: Troubleshooter: Step-by-Step Debugging
 
 ## Purpose
 When the AI starts guessing fixes blindly, this skill forces a systematic, measurement-driven debugging process.

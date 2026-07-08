@@ -9,9 +9,11 @@ A lightweight, isolated context-routing framework designed specifically for term
 
 ## 💡 Bilingual Repository / Двуязычный репозиторий
 
-This repository contains bilingual documentation (English and Russian). You can safely delete the files in the language you do not need:
-- To keep **English only**: delete all `*.RU.md` files.
-- To keep **Russian only**: delete the English `.md` files and rename the `*.RU.md` files to take their place (e.g., rename `README.RU.md` to `README.md`).
+This repository contains bilingual documentation (English and Russian). You can safely delete the documentation files in the language you do not need:
+- To keep **English only**: delete `README.RU.md`, `docs/ARCHITECTURE.RU.md`, and `docs/METHOD_KARPATI.RU.md`.
+- To keep **Russian only**: delete `README.md`, `docs/ARCHITECTURE.md`, and `docs/METHOD_KARPATI.md`, then rename the `*.RU.md` files to take their place (e.g., rename `README.RU.md` to `README.md`).
+
+> **Important:** Only documentation files (`README*.md`, `docs/*.md`) are bilingual. All other files (`CLAUDE.md`, `skills/*.md`, `templates/*.md`, `registry.md`, etc.) are functional and exist only in English. Do not delete them — the system will stop working without them.
 
 ---
 
@@ -44,7 +46,7 @@ This repository contains bilingual documentation (English and Russian). You can 
 
 ## Built-in Commands
 
-LoomRoute comes with 10 preconfigured commands. Type them directly into your agent's chat:
+LoomRoute comes with 12 preconfigured commands. Type them directly into your agent's chat:
 
 - `help`: Lists all available commands.
 - `troubleshoot`: Initiates systematic step-by-step debugging.

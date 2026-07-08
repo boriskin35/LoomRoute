@@ -37,10 +37,5 @@ When completing a task with artifacts, apply `./skills/eotod.md` to distribute r
 ## Context Hygiene
 After completing a task, run `./skills/archive-task.md`.
 
-## Commands
-Enter a command as `command <args>` (without slash — slash is reserved by PowerShell).
-Load `./skills/commands.md` and execute the corresponding algorithm.
-For `help` — print the full command list from `./skills/commands.md`.
-
 ## Skill Resolution
 Skill search order: project → environment → global.

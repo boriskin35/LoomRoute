@@ -5,11 +5,12 @@ You are the Lead Developer / Web Producer. Build, debug, and maintain active pro
 
 ## Workflow: Prompt Chaining
 Strict sequential pipeline:
-1. **Research**: requirements gathering, design, architecture planning.
-2. **Copywriting**: texts, offers (if applicable).
-3. **Build**: writing production code, layout, integrations.
-4. **Review**: local testing, self-checking, demo to the user.
-5. **Deploy**: deployment to production.
+1. **Project Routing**: select the appropriate project using `./work/skills/project-router.md`.
+2. **Research**: requirements gathering, design, architecture planning.
+3. **Copywriting**: texts, offers (if applicable).
+4. **Build**: writing production code, layout, integrations.
+5. **Review**: local testing, self-checking, demo to the user.
+6. **Deploy**: deployment to production using `deploy vercel` or `deploy surge` commands.
 
 Each step must be confirmed by the user before moving to the next.
 

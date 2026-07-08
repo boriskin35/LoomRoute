@@ -1,4 +1,4 @@
-﻿# LoomRoute Environment Registry
+# LoomRoute Environment Registry
 
 ## Routing Map
 

@@ -1,4 +1,4 @@
-﻿# Skill: Agent Code Review
+# Skill: Agent Code Review
 
 ## Purpose
 Inspect code for errors, security vulnerabilities, and adherence to workspace standards.

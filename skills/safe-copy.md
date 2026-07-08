@@ -1,4 +1,4 @@
-﻿# Skill: SAFE_COPY: Secure File Migration
+# Skill: SAFE_COPY: Secure File Migration
 
 ## Purpose
 Safely copy or migrate files and directories without data loss or corruption, avoiding direct `mv` commands.

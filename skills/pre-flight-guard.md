@@ -1,4 +1,4 @@
-﻿# Skill: Pre-flight Guard: Checklist Before Dangerous Operations
+# Skill: Pre-flight Guard: Checklist Before Dangerous Operations
 
 ## Purpose
 Verify preconditions before executing any destructive or critical operation (moving, deleting, deploying, clearing, hard resetting).

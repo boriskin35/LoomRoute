@@ -1,4 +1,4 @@
-﻿# Project memory
+# Project memory
 _Durable project-level knowledge. Persists across all sessions in this project._
 
 ## Project context

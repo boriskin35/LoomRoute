@@ -23,6 +23,8 @@ Short commands to automate routine workflows. Instead of describing the task, tr
 | Command | Description | Algorithm |
 |---|---|---|
 | `review` | Conduct code review | Run `./skills/code-review.md` |
+| `deploy vercel` | Deploy project to Vercel | Run `./work/skills/deploy-vercel.md` |
+| `deploy surge` | Deploy project to Surge | Run `./work/skills/deploy-surge.md` |
 
 ### Notes
 | Command | Description | Algorithm |

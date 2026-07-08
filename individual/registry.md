@@ -1,4 +1,4 @@
-﻿# INDIVIDUAL Second Brain Registry
+# INDIVIDUAL Second Brain Registry
 
 ## Sections
 

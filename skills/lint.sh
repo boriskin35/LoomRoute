@@ -1,10 +1,15 @@
-﻿#!/bin/bash
-# LoomRoute Lint: Validate CLAUDE.md files and skills
+#!/bin/bash
+set -euo pipefail
+# LoomRoute Lint: Validate CLAUDE.md files, skills, and file integrity
 
 echo "=== LoomRoute Lint ==="
 echo ""
 
 ERRORS=0
+WARNINGS=0
+
+# Collect all .md files recursively (excluding .git directory)
+ALL_MD_FILES=$(find . -path ./.git -prune -o -name "*.md" -print)
 
 # Validate root CLAUDE.md
 echo "Validating root CLAUDE.md..."
@@ -65,14 +70,15 @@ done
 
 echo ""
 
-# Validate skill files
-echo "Validating global skills..."
-for skill in "./skills/"*.md; do
-    if [ -f "$skill" ]; then
-        NAME=$(basename "$skill")
-        LINES=$(wc -l < "$skill")
+# Validate skill files (global + environment-specific)
+echo "Validating skill files..."
+for f in $ALL_MD_FILES; do
+    if echo "$f" | grep -q "/skills/.*\.md$"; then
+        NAME=$(basename "$f")
+        LINES=$(wc -l < "$f")
         if [ "$LINES" -gt 60 ]; then
-            echo "  WARNING: $NAME exceeds 60 lines ($LINES)"
+            echo "  WARNING: $f exceeds 60 lines ($LINES)"
+            WARNINGS=$((WARNINGS + 1))
         fi
     fi
 done
@@ -92,12 +98,71 @@ fi
 
 echo ""
 
+# Check for BOM markers in all text files
+echo "Checking for BOM markers..."
+for f in $ALL_MD_FILES; do
+    if head -c 3 "$f" | grep -q $'\xef\xbb\xbf'; then
+        echo "  ERROR: BOM found in '$f'"
+        ERRORS=$((ERRORS + 1))
+    fi
+done
+
+echo ""
+
+# Validate UTF-8 encoding for all text files
+echo "Validating UTF-8 encoding..."
+for f in $ALL_MD_FILES; do
+    if ! file "$f" | grep -qi "utf-8\|ascii"; then
+        echo "  ERROR: Non-UTF-8 encoding in '$f'"
+        ERRORS=$((ERRORS + 1))
+    fi
+done
+
+echo ""
+
+# Check for duplicate ## headings in all .md files
+echo "Checking for duplicate headings..."
+for f in $ALL_MD_FILES; do
+    DUPLICATES=$(grep -c "^## " "$f" 2>/dev/null || true)
+    UNIQUE=$(grep "^## " "$f" 2>/dev/null | sort -u | wc -l || true)
+    if [ "$DUPLICATES" -gt "$UNIQUE" ] 2>/dev/null; then
+        echo "  WARNING: Duplicate ## headings in '$f'"
+        WARNINGS=$((WARNINGS + 1))
+    fi
+done
+
+echo ""
+
+# Check for CJK characters in all text files
+echo "Checking for CJK characters..."
+for f in $ALL_MD_FILES; do
+    if grep -qP '[\x{4e00}-\x{9fff}]' "$f" 2>/dev/null; then
+        echo "  WARNING: CJK characters found in '$f'"
+        WARNINGS=$((WARNINGS + 1))
+    fi
+done
+
+echo ""
+
+# Check line ending consistency in all text files
+echo "Checking line ending consistency..."
+for f in $ALL_MD_FILES; do
+    HAS_CRLF=$(grep -c $'\r' "$f" 2>/dev/null || true)
+    HAS_LF=$(grep -c $'\n' "$f" 2>/dev/null || true)
+    if [ "$HAS_CRLF" -gt 0 ] && [ "$HAS_LF" -gt "$HAS_CRLF" ] 2>/dev/null; then
+        echo "  WARNING: Mixed line endings in '$f'"
+        WARNINGS=$((WARNINGS + 1))
+    fi
+done
+
+echo ""
+
 # Result summary
-if [ $ERRORS -eq 0 ]; then
-    echo "=== Lint clean! No errors found. ==="
+if [ $ERRORS -eq 0 ] && [ $WARNINGS -eq 0 ]; then
+    echo "=== Lint clean! No errors or warnings found. ==="
+elif [ $ERRORS -eq 0 ]; then
+    echo "=== Lint passed with $WARNINGS warning(s). No errors found. ==="
 else
-    echo "=== Total errors found: $ERRORS ==="
+    echo "=== Total errors: $ERRORS, warnings: $WARNINGS ==="
     exit 1
 fi
-
-

@@ -24,7 +24,7 @@ Explicit list of actions that are **forbidden** across all environments. These a
 
 ## Communication Anti-patterns
 - **NEVER** assume the user's intent — ask for clarification when ambiguous.
-- **NEVER** output structured compliance blocks unless explicitly requested by the skill.
+- **NEVER** output structured compliance blocks unless triggered by the routing protocol or explicitly requested by the skill.
 - **NEVER** bypass the routing classifier (`./skills/routing-classifier.md`) — always route before acting.
 
 ## Git Anti-patterns

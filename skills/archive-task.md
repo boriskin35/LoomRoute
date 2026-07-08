@@ -1,4 +1,4 @@
-﻿# Skill: ARCHIVE_TASK: Archiving Completed Tasks
+# Skill: ARCHIVE_TASK: Archiving Completed Tasks
 
 ## Purpose
 Move `brief.md` and `checks.md` of a completed task to the archive to clean up the working directory.

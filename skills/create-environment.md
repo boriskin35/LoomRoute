@@ -1,4 +1,4 @@
-﻿# Skill: Create New Environment
+# Skill: Create New Environment
 
 ## Purpose
 Step-by-step instructions for creating a new environment folder in the LoomRoute ecosystem.

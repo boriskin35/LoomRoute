@@ -17,7 +17,7 @@
 - **Логи проектов**: Отслеживайте статус, прогресс и следующие шаги.
 
 ## Форматы
-Смотрите `./individual/skills/process-logs.md` для详细ных шаблонов.
+Смотрите `./individual/skills/process-logs.md` для подробных шаблонов.
 
 ## Правила
 - Используйте теги из `./individual/skills/tag-vocabulary.md`
