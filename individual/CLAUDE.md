@@ -31,4 +31,5 @@ If the task requires developing ideas, brainstorming, or reflection:
 
 ## Guardrails
 - Do not create files outside the `./individual/` environment folder.
+- Use `./individual/skills/tag-vocabulary.md` for consistent tagging across all notes.
 

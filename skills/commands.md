@@ -30,6 +30,13 @@ Short commands to automate routine workflows. Instead of describing the task, tr
 | `note <text>` | Quickly capture a raw note | Run `./individual/skills/note-capture.md` |
 | `notes` | Show recent captured notes | List contents of `./individual/inbox/` |
 
+### Safety and Logging
+| Command | Description | Algorithm |
+|---|---|---|
+| `anti-patterns` | Show global prohibitions | Output `./skills/anti-patterns.md` |
+| `eotod` | Run End-of-Task protocol | Load and apply `./skills/eotod.md` |
+| `log` | Write process log entry | Load and apply `./individual/skills/process-logs.md` |
+
 ## Usage Rules
 - Triggering a command replaces the task description: do not write both.
 - After running a command, wait for the result, then confirm or adjust.

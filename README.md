@@ -1,4 +1,4 @@
-# LoomRoute: Agentic Context Scaffold
+# LoomRoute: Agentic Context Scaffold v1.1.0
 
 A lightweight, isolated context-routing framework designed specifically for terminal-based AI coding agents (**Claude Code**, **Opencode**, **Antigravity 2.0**, **Qwen CLI**, and **Mimo CLI**). It organizes your workspace into isolated environments (e.g., `work` and `individual`) to keep agent context clean, minimize token usage, and enforce structured workflows.
 
@@ -33,18 +33,18 @@ This repository contains bilingual documentation (English and Russian). You can 
 
 ## Workspace Structure
 
-- `CLAUDE.md`: Root constitution (Router agent role).
+- `CLAUDE.md`: Root constitution (Router agent role, Core Context, Anti-patterns, EOTOD).
 - `registry.md`: Global routing registry.
-- `skills/`: Global agent skills (archive, safe-copy, etc. in English).
+- `skills/`: Global agent skills (archive, safe-copy, anti-patterns, eotod, etc.).
 - `templates/`: Document templates (briefs, checks).
 - `work/`: Professional environment (code, web apps, deployments).
-- `individual/`: Personal environment (Second Brain, diary, ideas).
+- `individual/`: Personal environment (Second Brain, diary, ideas, process logs).
 
 ---
 
 ## Built-in Commands
 
-LoomRoute comes with 9 preconfigured commands. Type them directly into your agent's chat:
+LoomRoute comes with 10 preconfigured commands. Type them directly into your agent's chat:
 
 - `help`: Lists all available commands.
 - `troubleshoot`: Initiates systematic step-by-step debugging.
@@ -54,10 +54,23 @@ LoomRoute comes with 9 preconfigured commands. Type them directly into your agen
 - `brief <topic>` / `brief-lite <topic>`: Generates Karpati task briefs.
 - `checks <topic>`: Creates verification checklists.
 - `archive`: Safely archives completed work packets.
+- `anti-patterns`: Shows global prohibition rules for safety.
+- `eotod`: Runs End-of-Task artifact distribution protocol.
+- `log`: Writes process log entry for daily insights or project tracking.
 
 ## Custom Commands
 
 You can easily add your own custom commands (like `deploy` or `test`) in three simple steps: write a skill markdown file, register it in `skills/commands.md`, and run it. For a step-by-step guide, see [docs/ARCHITECTURE.md#4-how-to-add-custom-commands](./docs/ARCHITECTURE.md#4-how-to-add-custom-commands).
+
+---
+
+## Key Features (v1.1.0)
+
+- **Core Context**: User profile and preferences template (`./individual/01_Core_Context/`) for personalized agent behavior across all environments.
+- **Anti-patterns**: Global prohibition rules (`./skills/anti-patterns.md`) for safety — prevents accidental data loss, unauthorized actions, and security risks.
+- **EOTOD Protocol**: End-of-Task artifact distribution (`./skills/eotod.md`) ensures nothing stays "only in chat" and all results are saved to the correct zones.
+- **Tag Vocabulary**: Structured tag system (`./individual/skills/tag-vocabulary.md`) for consistent note organization and easy search.
+- **Process Logs**: Daily insights and project tracking (`./individual/logs/`) for continuity between sessions.
 
 ---
 
