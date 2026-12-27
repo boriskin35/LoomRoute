@@ -35,15 +35,3 @@ type: <type from step 2>
 
 ### 5. Establish Cross-References
 Use `[[wiki-style links]]` to connect to relevant notes in the `./individual/notes/` directory.
-
-## Compliance
-After capturing the note, output:
-```xml
-<skills_loaded>
-note-capture.md
-</skills_loaded>
-
-<compliance>
-note-capture.md: note created at './individual/inbox/<file-name>.md', type '<type>', connections established: <N>
-</compliance>
-```

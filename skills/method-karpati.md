@@ -19,15 +19,3 @@ A structured workflow for executing non-trivial tasks using briefs and verificat
 3. **Checklist:** Create `./work/<project>/checks.md` using the template `./templates/checks.template.md`.
 4. **Validation:** Validate all code changes using the checks list. If a check has a `fail` status, fix the issue until it is `pass`.
 5. **Completion:** Do not declare the task complete or attempt deployment until all items in `checks.md` are marked as `pass`.
-
-## Compliance
-Upon setting up the work packet, output:
-```xml
-<skills_loaded>
-method-karpati.md
-</skills_loaded>
-
-<compliance>
-method-karpati.md: brief created, checks initialized (<N>/<M> items pass)
-</compliance>
-```

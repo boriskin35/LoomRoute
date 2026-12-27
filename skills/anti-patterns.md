@@ -1,40 +1,30 @@
 # Skill: Anti-patterns — Global Prohibitions
 
 ## Purpose
-Explicit list of actions that are **forbidden** across all environments. These are non-negotiable safety rules.
+Explicit safety boundaries that apply across all LoomRoute environments.
 
 ## Root Directory Anti-patterns
-- **NEVER** create files directly in the workspace root (only `CLAUDE.md`, `README.md`, `registry.md` are allowed).
-- **NEVER** write files with Windows reserved names (`nul`, `CON`, `PRN`, `AUX`, `COM1`–`COM9`, `LPT1`–`LPT9`).
-- **NEVER** leave temporary files (`*.tmp`, `*.bak`, `*.log`) in root.
+- **NEVER** create working files directly in the workspace root (only system files such as `AGENTS.md`, `CLAUDE.md`, `README.md`, `README.RU.md`, `registry.md`, `CHANGELOG.md`, `LICENSE`, `.gitignore`, `.gitattributes` belong in root).
+- **NEVER** create files with Windows reserved names (`nul`, `CON`, `PRN`, `AUX`, `COM1`–`COM9`, `LPT1`–`LPT9`).
+- **NEVER** leave temporary files (`*.tmp`, `*.bak`, `*.log`) in the root.
 
-## Environment Anti-patterns
-- **NEVER** create files in one environment from another environment's context (route first, then act).
-- **NEVER** hardcode paths to other environments (use `./<env>/` relative paths).
-- **NEVER** deploy without user confirmation (use `./skills/pre-flight-guard.md`).
+## Environment Isolation
+- **NEVER** edit files in another environment without routing first via `./skills/loomroute.py route`.
+- **NEVER** hardcode absolute machine paths (`C:\...`, `D:\...`, `/Users/...`) in shared rules or skills — use relative `./<env>/...` paths.
+- **NEVER** publish or deploy without explicit user confirmation (check `./skills/pre-flight-guard.md`).
 
-## File Safety Anti-patterns
-- **NEVER** use `mv` directly (use `./skills/safe-copy.md` protocol: copy → verify → remove).
-- **NEVER** delete files without running `./skills/pre-flight-guard.md` first.
-- **NEVER** overwrite files without checking if they exist and creating a backup.
+## File Safety
+- **NEVER** move important files blindly with raw `mv` — follow `./skills/safe-copy.md` (copy -> verify checksum -> remove).
+- **NEVER** delete files without checking `./skills/pre-flight-guard.md` and receiving user approval.
+- **NEVER** overwrite critical files without a backup or clean Git state.
 
-## Knowledge Anti-patterns
-- **NEVER** create files without YAML frontmatter (in knowledge-heavy environments).
-- **NEVER** leave value only in chat — always distribute artifacts to correct zones (EOTOD).
+## Knowledge & Communication
+- **NEVER** create permanent notes in `./individual/notes/` without YAML frontmatter (date, status, tags).
+- **NEVER** leave durable deliverables only in chat — save them to their target zones per `./skills/eotod.md`.
+- **NEVER** guess intent on an ambiguous request — ask one brief clarifying question.
+- **NEVER** print raw internal XML tags (`<reasoning>`, `<compliance>`, `<skills_loaded>`) in user replies.
 
-## Communication Anti-patterns
-- **NEVER** assume the user's intent — ask for clarification when ambiguous.
-- **NEVER** output structured compliance blocks unless triggered by the routing protocol or explicitly requested by the skill.
-- **NEVER** bypass the routing classifier (`./skills/routing-classifier.md`) — always route before acting.
-
-## Git Anti-patterns
-- **NEVER** commit secrets, API keys, or `.env` files.
-- **NEVER** force push (`git push --force`) without user approval.
-- **NEVER** skip hooks or bypass pre-commit checks.
-
-## Reference
-Add this to any environment's CLAUDE.md as:
-```
-## Anti-patterns
-Follow `./skills/anti-patterns.md` globally.
-```
+## Git & Secrets
+- **NEVER** commit secrets, API keys, `.env` files, or `skills/agents.local.json`.
+- **NEVER** store passwords, tokens, or private transcripts in handoff checkpoints (`./skills/memory.md`).
+- **NEVER** run `git push --force` without explicit approval or bypass pre-commit checks.

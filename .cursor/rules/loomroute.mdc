@@ -1,0 +1,10 @@
+---
+description: LoomRoute workspace entry rule — read root AGENTS.md and route before acting
+alwaysApply: true
+---
+
+Before editing files or running commands in this workspace:
+1. Read `AGENTS.md` at the workspace root.
+2. Run `python -B -X utf8 skills/loomroute.py route "<short task summary>"` from the current directory (or without text to continue in the current folder).
+3. Follow the `read` list and safety boundaries returned by the router.
+4. For read-only questions, do not write checkpoints or modify files.

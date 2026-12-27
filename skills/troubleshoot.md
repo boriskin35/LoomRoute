@@ -32,15 +32,3 @@ When the AI starts guessing fixes blindly, this skill forces a systematic, measu
 ## Core Rule
 **Never guess.** Every debugging step must be backed by measurements or direct inspection.
 
-## Compliance
-After completing the troubleshooting protocol, output:
-```xml
-<skills_loaded>
-troubleshoot.md
-</skills_loaded>
-
-<compliance>
-troubleshoot.md: problem defined, <N> steps verified, root cause identified
-</compliance>
-```
-

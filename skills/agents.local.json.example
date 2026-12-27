@@ -1,0 +1,11 @@
+{
+  "agents": {
+    "my-agent": {
+      "label": "My Custom CLI Agent",
+      "command": "my-agent-cli",
+      "args": ["--prompt", "{prompt}"],
+      "mode": "cli",
+      "note": "Check your agent's --help for its exact prompt flag. Set mode to 'manual' if it does not accept an initial prompt argument."
+    }
+  }
+}

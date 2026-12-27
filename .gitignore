@@ -3,6 +3,15 @@
 .env.local
 .env.*.local
 
+# Local user agent overrides and handoff state
+skills/agents.local.json
+individual/logs/Active_Projects/loomroute-v1/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+
 # Dependencies
 node_modules/
 .pnp

@@ -1,36 +1,15 @@
 # Skill: Routing Classifier
 
 ## Purpose
-Dynamically determine the most appropriate environment to handle the user's request.
+Determine the exact environment and owner before editing files or running commands.
 
 ## Algorithm
+Run `python -B -X utf8 skills/loomroute.py route "<short summary>"` from the current working directory.
 
-### 1. Retrieve Available Environments
-- Load the root `./registry.md` file.
-- Extract the list of currently registered environment folders and their triggers from the "Routing Map" table.
+1. **Determine intent:** Quick ideas or notes about a project route to `individual/inbox` with a reference to the project. Edits to a project route to that project folder. For a metadata overview of recent work, run `recent`.
+2. **Resolve exact match:** The router matches explicit paths, aliases, and parent refinement rules from `registry.md` and each environment's `registry.md`. Longest non-overlapping matches win; row order never sets priority.
+3. **Handle ambiguity:** If the router returns `status: "clarify"`, ask one short question and wait for the user's choice before acting.
+4. **Switching owners:** When moving to an unrelated project or environment, route from the LoomRoute root first.
+5. **Fallback:** If Python is unavailable or the root is inaccessible from a sandboxed session, read `registry.md` manually, follow the same priority rules, and explicitly report the missing context.
 
-### 2. Classify User Input
-Compare the actual user input received in this conversation against the extracted environments and their triggers.
-Use the following classification prompt format internally:
-
-```
-Analyze the actual user input received in this conversation and select the most appropriate environment from the registered list: [Insert list of environments extracted from registry.md].
-First explain your reasoning, then provide your selection in this XML format:
-
-<reasoning>
-Brief explanation: why the input belongs to this environment based on triggers and context.
-</reasoning>
-
-<selection>
-Name of the selected environment folder (or "root" if it's a global action like creating a new environment).
-</selection>
-```
-
-### 3. Priority Gating
-If the input matches multiple environments, select the one with the highest priority as defined in the "Environment Priority" list in `./registry.md`.
-
-### 4. Ambiguity Resolution
-If the input does not match any registered environment triggers, list the available environments and ask the user to clarify.
-
-## Compliance
-After classifying the input, output the selection details to trigger the next step.
+Follow the `read` chain returned by the router in order. Never treat logs, archives, or nested `product`/`training`/`template` files as LoomRoute instructions.

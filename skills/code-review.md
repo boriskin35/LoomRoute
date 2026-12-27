@@ -22,15 +22,3 @@ Inspect code for errors, security vulnerabilities, and adherence to workspace st
 - If errors persist, suggest concrete next actions to fix them.
 - Do not ask "should I continue or accept?": suggest a direct action.
 
-## Compliance
-After completing the code review, output:
-```xml
-<skills_loaded>
-code-review.md
-</skills_loaded>
-
-<compliance>
-code-review.md: review completed, <N> iterations run, <M> errors fixed
-</compliance>
-```
-

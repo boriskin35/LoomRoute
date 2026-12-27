@@ -1,94 +1,88 @@
-# LoomRoute: Agentic Context Scaffold v1.1.0
+# LoomRoute: Universal Agentic Context Scaffold v2.0.0
 
-A lightweight, isolated context-routing framework designed specifically for terminal-based AI coding agents (**Claude Code**, **Opencode**, **Antigravity 2.0**, **Qwen CLI**, and **Mimo CLI**). It organizes your workspace into isolated environments (e.g., `work` and `individual`) to keep agent context clean, minimize token usage, and enforce structured workflows.
+A lightweight, isolated context-routing and cross-agent handoff framework for AI coding agents — both **terminal CLIs** (**Claude Code**, **Codex**, **OpenCode**, **Antigravity CLI**, **Hermes**, **FreeBuff**, or any custom CLI you add) and **GUI editors** (**Cursor**, **Windsurf**, **Antigravity App**, **VS Code**).
 
-> [!WARNING]
-> **IDE Compatibility:** This framework is designed specifically for terminal-based CLI agents that read `CLAUDE.md` natively on start. It is **not** fully compatible with IDEs like Cursor or Windsurf out-of-the-box, as they do not support dynamic local rule switching during chat sessions.
+LoomRoute starts clean with two default environments (`work` and `individual`) and lets you add any environments you need. It keeps agent context focused, prevents cross-project leaks, and allows switching between different AI agents without losing state.
 
 ---
 
-## 💡 Bilingual Repository / Двуязычный репозиторий
+## Bilingual Repository / Двуязычный репозиторий
 
-This repository contains bilingual documentation (English and Russian). You can safely delete the documentation files in the language you do not need:
-- To keep **English only**: delete `README.RU.md`, `docs/ARCHITECTURE.RU.md`, and `docs/METHOD_KARPATI.RU.md`.
-- To keep **Russian only**: delete `README.md`, `docs/ARCHITECTURE.md`, and `docs/METHOD_KARPATI.md`, then rename the `*.RU.md` files to take their place (e.g., rename `README.RU.md` to `README.md`).
+Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russian. You can remove the language you do not need:
+- **English only:** delete `README.RU.md`, `docs/USAGE.RU.md`, `docs/ARCHITECTURE.RU.md`, and `docs/METHOD_KARPATI.RU.md`.
+- **Russian only:** delete `README.md`, `docs/USAGE.md`, `docs/ARCHITECTURE.md`, and `docs/METHOD_KARPATI.md`, then rename `*.RU.md` to `*.md`.
 
-> **Important:** Only documentation files (`README*.md`, `docs/*.md`) are bilingual. All other files (`CLAUDE.md`, `skills/*.md`, `templates/*.md`, `registry.md`, etc.) are functional and exist only in English. Do not delete them — the system will stop working without them.
+> **Important:** Functional files (`AGENTS.md`, `CLAUDE.md`, `registry.md`, `skills/*`, `templates/*`) are in English only. Keep them intact.
+
+---
+
+## What's New in v2.0.0
+
+- **Unified `AGENTS.md` Standard:** Root and per-environment `AGENTS.md` files work across modern CLI tools and editors (with `CLAUDE.md` for Claude Code and `.cursor/rules/loomroute.mdc` for Cursor).
+- **Programmatic Router (`skills/loomroute.py`):** Deterministic Python 3.13+ routing (`route`) driven purely by `registry.md` tables — zero hardcoded project names, zero external dependencies.
+- **Cross-Agent Handoff Memory (`skills/loomroute_memory.py`):** Append-only local checkpoints (`checkpoint`, `resume`, `recent`) with SHA-256 file change detection, secret filtering, optimistic concurrency, and Windows NTFS ACL inheritance safety across sandboxed accounts.
+- **Bring Your Own Agents (`skills/agents.json` + `skills/agents.local.json`):** Launch any configured CLI via `start.ps1` / `start.sh`, auto-detect installed tools (`-List` / `--list`), add custom CLIs without editing code, or print a universal startup prompt (`-Print` / `--print`) for any agent.
+- **Automated Validator & Test Suite (`skills/lint.ps1` / `skills/lint.sh`):** Verifies structure, registries, aliases, guides, agent configs, UTF-8 integrity, and runs full regression tests (`-Full` / `--full`).
 
 ---
 
 ## Quick Start
 
+**Requirements:** Python 3.13+ (standard library only).
+
 1. Clone the repository:
    ```bash
    git clone https://github.com/boriskin35/LoomRoute.git
-   ```
-2. Navigate into the directory:
-   ```bash
    cd LoomRoute
    ```
-3. Launch your CLI agent (e.g., `claude` or `qwen`).
-4. Type `help` to see the list of available commands.
-5. Try creating a new environment: *"Create a new environment named learn"* or type `help` to see options.
+2. Check which CLI agents are available on your machine (or open the folder directly in Cursor / Windsurf / Antigravity App):
+   ```powershell
+   # Windows PowerShell
+   & .\skills\start.ps1 -List
+   ```
+   ```bash
+   # macOS / Linux
+   ./skills/start.sh --list
+   ```
+3. Launch an available agent, or print a universal prompt for any other tool:
+   ```powershell
+   & .\skills\start.ps1 opencode
+   # or for any agent not in agents.json:
+   & .\skills\start.ps1 -Print
+   ```
+4. Verify your workspace:
+   ```powershell
+   powershell.exe -NoProfile -File .\skills\lint.ps1 -Full
+   ```
+
+To connect your own custom CLI agent, copy `skills/agents.local.json.example` to `skills/agents.local.json` and add a 4-line profile. See [docs/USAGE.md](./docs/USAGE.md) for full instructions.
 
 ---
 
 ## Workspace Structure
 
-- `CLAUDE.md`: Root constitution (Router agent role, Core Context, Anti-patterns, EOTOD).
-- `registry.md`: Global routing registry.
-- `skills/`: Global agent skills (archive, safe-copy, anti-patterns, eotod, etc.).
-- `templates/`: Document templates (briefs, checks).
-- `work/`: Professional environment (code, web apps, deployments).
-- `individual/`: Personal environment (Second Brain, diary, ideas, process logs).
+- `AGENTS.md` / `CLAUDE.md` — unified root entry point and workspace constitution.
+- `.cursor/rules/loomroute.mdc` — automatic entry adapter for Cursor.
+- `registry.md` — global table of environments and triggers.
+- `skills/` — Python engine (`loomroute.py`, `loomroute_memory.py`, `loomroute_lint.py`), agent profiles (`agents.json`), launchers (`start.ps1` / `start.sh`), linters (`lint.ps1` / `lint.sh`), tests (`tests/`), and global skills.
+- `templates/` — Method Karpati templates (`brief`, `brief-lite`, `checks`).
+- `work/` — default work environment (projects, code, deployments).
+- `individual/` — default personal environment (Second Brain, inbox, notes, process logs, preferences).
+- `archive/` — archived completed work packets.
 
 ---
 
-## Built-in Commands
+## Detailed Documentation
 
-LoomRoute comes with 12 preconfigured commands. Type them directly into your agent's chat:
-
-- `help`: Lists all available commands.
-- `troubleshoot`: Initiates systematic step-by-step debugging.
-- `review`: Audits and reviews your code.
-- `note <text>`: Captures a quick thought into your Second Brain inbox.
-- `notes`: Shows recent raw drafts in your inbox.
-- `brief <topic>` / `brief-lite <topic>`: Generates Karpati task briefs.
-- `checks <topic>`: Creates verification checklists.
-- `archive`: Safely archives completed work packets.
-- `anti-patterns`: Shows global prohibition rules for safety.
-- `eotod`: Runs End-of-Task artifact distribution protocol.
-- `log`: Writes process log entry for daily insights or project tracking.
-
-## Custom Commands
-
-You can easily add your own custom commands (like `deploy` or `test`) in three simple steps: write a skill markdown file, register it in `skills/commands.md`, and run it. For a step-by-step guide, see [docs/ARCHITECTURE.md#4-how-to-add-custom-commands](./docs/ARCHITECTURE.md#4-how-to-add-custom-commands).
-
----
-
-## Key Features (v1.1.0)
-
-- **Core Context**: User profile and preferences template (`./individual/01_Core_Context/`) for personalized agent behavior across all environments.
-- **Anti-patterns**: Global prohibition rules (`./skills/anti-patterns.md`) for safety — prevents accidental data loss, unauthorized actions, and security risks.
-- **EOTOD Protocol**: End-of-Task artifact distribution (`./skills/eotod.md`) ensures nothing stays "only in chat" and all results are saved to the correct zones.
-- **Tag Vocabulary**: Structured tag system (`./individual/skills/tag-vocabulary.md`) for consistent note organization and easy search.
-- **Process Logs**: Daily insights and project tracking (`./individual/logs/`) for continuity between sessions.
-
----
-
-## Detailed Guides (Documentation)
-
-For in-depth explanations, refer to the following documents inside the `./docs/` folder:
-
-- **Ecosystem Architecture:** [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) (Russian: [docs/ARCHITECTURE.RU.md](./docs/ARCHITECTURE.RU.md)): Philosophy, visual folder tree, and file-reading protocol.
-- **Method Karpati Workflow:** [docs/METHOD_KARPATI.md](./docs/METHOD_KARPATI.md) (Russian: [docs/METHOD_KARPATI.RU.md](./docs/METHOD_KARPATI.RU.md)): Work packets (`brief.md` + `checks.md`) methodology.
-- **Catalog of Commands:** [skills/commands.md](./skills/commands.md): Detailed description of available commands.
+- **Usage Guide (Start Here):** [docs/USAGE.md](./docs/USAGE.md) (Russian: [docs/USAGE.RU.md](./docs/USAGE.RU.md)) — connecting agents, registering projects, handoff workflow, adding environments, migrating from v1.1.0.
+- **Architecture:** [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) (Russian: [docs/ARCHITECTURE.RU.md](./docs/ARCHITECTURE.RU.md)) — design principles, routing protocol, handoff memory, folder layout.
+- **Method Karpati:** [docs/METHOD_KARPATI.md](./docs/METHOD_KARPATI.md) (Russian: [docs/METHOD_KARPATI.RU.md](./docs/METHOD_KARPATI.RU.md)) — work packets (`brief.md` + `checks.md`).
+- **Handoff Memory Spec:** [skills/memory.md](./skills/memory.md)
+- **Command Catalogue:** [skills/commands.md](./skills/commands.md)
+- **Changelog:** [CHANGELOG.md](./CHANGELOG.md)
 
 ---
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](./LICENSE) file for details.
-
-
-
+MIT License — see [LICENSE](./LICENSE).

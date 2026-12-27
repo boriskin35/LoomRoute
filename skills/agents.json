@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "description": "Built-in CLI agent launch profiles for LoomRoute. Add your own agents or overrides in skills/agents.local.json (gitignored).",
+  "agents": {
+    "claude": {
+      "label": "Claude Code",
+      "command": "claude",
+      "args": ["{prompt}"],
+      "mode": "cli"
+    },
+    "codex": {
+      "label": "OpenAI Codex CLI",
+      "command": "codex",
+      "args": ["{prompt}"],
+      "mode": "cli"
+    },
+    "opencode": {
+      "label": "OpenCode",
+      "command": "opencode",
+      "args": ["--prompt", "{prompt}"],
+      "mode": "cli"
+    },
+    "agy": {
+      "label": "Google Antigravity CLI",
+      "command": "agy",
+      "args": ["--prompt-interactive", "{prompt}"],
+      "mode": "cli"
+    },
+    "hermes": {
+      "label": "Hermes Agent",
+      "command": "hermes",
+      "args": ["chat", "--query", "{prompt}"],
+      "mode": "cli"
+    },
+    "freebuff": {
+      "label": "FreeBuff",
+      "command": "freebuff",
+      "args": ["--cwd", "."],
+      "mode": "manual",
+      "note": "Does not accept an initial prompt with --cwd; paste the printed prompt if LoomRoute rules are not loaded automatically."
+    }
+  }
+}

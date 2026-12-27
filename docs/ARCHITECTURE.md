@@ -1,95 +1,112 @@
-# LoomRoute Ecosystem Architecture
+# LoomRoute v2.0 Architecture
 
-This document describes the design philosophy, context routing mechanics, and folder structure of the **LoomRoute** agentic framework.
-
----
-
-## 1. Design Philosophy: Isolated Contexts
-
-The core philosophy of LoomRoute is **Context Gating**. 
-
-Most AI coding assistants struggle as the codebase grows because they load too much irrelevant information, leading to high token usage, confusion, and slower responses. 
-
-LoomRoute solves this by dividing work into **isolated environments**:
-- **Work (`./work/`)**: Specifically for software engineering, deployments, writing code, and client tasks.
-- **Individual (`./individual/`)**: Specifically for personal journaling, ideas, reflections, and second brain curation.
-
-### Key Rules:
-- The **Second Brain (`individual`) is not the root** of the workspace; it is just one of the isolated environments.
-- The root of the repository acts purely as a **declarative router**. It holds no personal project code or data.
+This document explains the design principles, deterministic routing engine, cross-agent handoff memory, configurable agent launcher, and directory layout of **LoomRoute v2.0**.
 
 ---
 
-## 2. Environment Entry Protocol (File Load Sequence)
+## 1. Design Philosophy: Isolated Contexts & Zero Hardcoding
 
-When an AI agent (such as Claude Code, Opencode, Antigravity, Mimo, or Qwen CLI) initializes in the workspace or switches environments, it follows a strict **3-step discovery sequence**:
+AI coding agents degrade as workspaces grow: unrelated rules compete for attention, cross-project paths leak into edits, and switching from one agent to another loses state.
+
+LoomRoute v2.0 solves this with three layers:
+1. **Isolated environments** (`work/`, `individual/`, plus any user-added environments) — each has its own rules, local skills, and `registry.md`.
+2. **Data-driven programmatic routing** (`skills/loomroute.py`) — the engine contains zero hardcoded project names; all environments, projects, aliases, refinements, and disambiguations live in Markdown tables (`registry.md`).
+3. **Append-only local handoff memory** (`skills/loomroute_memory.py`) — agents save compact state summaries and file checksums so another agent can take over cleanly without reading raw chat transcripts.
+
+### Key Rules
+- The root directory is an infrastructure and routing layer only — never store working files in root.
+- `individual/` is a peer environment, not the workspace root.
+- Standalone entries typed `product`, `training`, or `template` stay isolated (`Guides` must be `-`) so nested repositories never hijack LoomRoute rules.
+
+---
+
+## 2. Startup & Routing Protocol
 
 ```
-[User Request]
-      │
-      ▼
-1. CLAUDE.md (Root) ── Loads global rules and triggers Routing Classifier
-      │
-      ▼
-2. registry.md (Root) ── Maps query to the selected environment folder
-      │
-      ▼
-3. <env>/CLAUDE.md ── Transitions agent's role and loads local rules
+[User Request or Folder Open]
+         |
+         v
+1. AGENTS.md (Root)  <-- CLAUDE.md (Claude Code) / .cursor/rules/loomroute.mdc (Cursor)
+         |
+         v
+2. python skills/loomroute.py route "<summary>"
+   - Reads root registry.md + each environment's registry.md
+   - Resolves cwd, explicit paths, longest-match aliases, refinements, disambiguations
+   - Returns status: "selected" (owner, target, read[]) OR "clarify" (choices[])
+         |
+         v
+3. Load `read[]` in order -> run `resume OWNER` -> execute within owner boundaries
+         |
+         v
+4. After meaningful edits -> save `checkpoint OWNER` (skipped on read-only tasks)
 ```
-
-1. **`CLAUDE.md` (Constitution)**: Defines the active agent role, ACI (Poka-yoke) path policies, guardrails, and links to available skills.
-2. **`registry.md` (Registry)**: Tells the agent which environment folder corresponds to which trigger keywords.
-3. **`skills/*.md` (Skills)**: Defines the "verbs" (archive-task, safe-copy, note-capture, etc.) that the agent can read and execute as clear step-by-step algorithms.
 
 ---
 
-## 3. Directory Layout
+## 3. Multi-Agent Architecture
 
-The skeletal layout of the workspace is designed to be clean and modular:
+LoomRoute separates **rule discovery** from **CLI launching**:
+
+- **Rule discovery (universal):** Root and per-environment `AGENTS.md` + `CLAUDE.md` + `.cursor/rules/loomroute.mdc`.
+- **CLI profiles (`skills/agents.json` + gitignored `skills/agents.local.json`):** Stores command names, prompt argument templates (`{prompt}`), and launch mode (`cli` vs `manual`).
+- **Thin OS wrappers (`skills/start.ps1`, `skills/start.sh`):** Delegate agent discovery (`agents`), launch planning (`launch`), and universal prompt printing (`launch --print`) to `skills/loomroute.py` so Windows, macOS, and Linux behave identically without duplicating logic.
+
+---
+
+## 4. Handoff Memory Design (`skills/loomroute_memory.py`)
+
+- Stored under `individual/logs/Active_Projects/loomroute-v1/<sha256(owner)>/<12-digit-revision>/` (gitignored).
+- Each revision contains `summary.json` (metadata + `state_sha256`) and `state.json` (summary + SHA-256 of tracked files).
+- **Atomic publishing with ACL safety:** Writes both JSON files with `fsync` inside a `.tmp-<uuid>` staging folder created via normal `mkdir()` (preserving Windows NTFS permission inheritance across sandboxed accounts), then atomically renames `ready` to the next 12-digit revision number.
+- **Safety guards:** Rejects symlinks, junctions, hardlinks, path escapes, secret filenames, and common credential patterns; enforces optimistic locking via `revision`.
+
+---
+
+## 5. Directory Layout
 
 ```
 ./
-├── CLAUDE.md              ← Root constitution (Routing role)
-├── README.md              ← Project overview & English quick start
-├── README.RU.md           ← Russian overview & quick start
-├── registry.md            ← Global environment mapping table
-├── docs/                  ← Technical documentation
-│   ├── ARCHITECTURE.md    ← Framework architecture (English)
-│   ├── ARCHITECTURE.RU.md ← Framework architecture (Russian)
-│   ├── METHOD_KARPATI.md  ← Work packet methodology (English)
-│   └── METHOD_KARPATI.RU.md ← Work packet methodology (Russian)
-├── skills/                ← Global agent skills (archive, safe-copy, etc.)
-├── templates/             ← Global templates (briefs, checklists)
-├── archive/               ← Global task archive
-├── work/                  ← Work environment folder
-│   ├── CLAUDE.md          ← Local work constitution (Developer role)
-│   ├── registry.md        ← Project index inside work/
-│   └── skills/            ← Local deployment skills (vercel, surge)
-└── individual/            ← Second Brain environment folder
-    ├── CLAUDE.md          ← Local second brain constitution (Curator role)
-    ├── registry.md        ← Note index inside individual/
-    ├── MEMORY.md          ← Stateful session-to-session memory
-    ├── 01_Core_Context/   ← User profile, projects, preferences
-    ├── inbox/             ← Incoming raw drafts
-    ├── notes/             ← Processed evergreen notes
-    ├── projects/          ← Active pet projects
-    ├── archive/           ← Closed notes and projects
-    ├── logs/              ← Daily insights and project logs
-    ├── skills/            ← Local capture skills (note-capture)
-    └── templates/         ← Local templates
+├── AGENTS.md                         <- Unified workspace entry point
+├── CLAUDE.md                         <- Claude Code pointer to AGENTS.md
+├── .cursor/rules/loomroute.mdc       <- Cursor automatic entry adapter
+├── registry.md                       <- Global environments & triggers table
+├── README.md / README.RU.md          <- Overview & quick start (EN / RU)
+├── CHANGELOG.md                      <- Release history
+├── docs/
+│   ├── USAGE.md / USAGE.RU.md        <- Step-by-step user guide (EN / RU)
+│   ├── ARCHITECTURE.md / .RU.md      <- Architecture reference (EN / RU)
+│   └── METHOD_KARPATI.md / .RU.md    <- Work packets workflow (EN / RU)
+├── skills/
+│   ├── loomroute.py                  <- Router, handoff CLI, agent manager
+│   ├── loomroute_memory.py           <- Append-only handoff memory engine
+│   ├── loomroute_lint.py             <- Universal workspace validator
+│   ├── agents.json                   <- Built-in CLI agent profiles
+│   ├── agents.local.json.example     <- Template for user-local agent profiles
+│   ├── start.ps1 / start.sh          <- Cross-platform CLI launchers
+│   ├── lint.ps1 / lint.sh            <- Cross-platform validator & test runners
+│   ├── tests/                        <- Automated unit & regression tests
+│   └── *.md                          <- Global skills (memory, commands, safety)
+├── templates/                        <- Brief & checklist templates
+├── archive/                          <- Archived tasks
+├── work/                             <- Default work environment
+│   ├── AGENTS.md / CLAUDE.md
+│   ├── registry.md                   <- Unified 6-column project registry
+│   └── skills/
+└── individual/                       <- Default personal environment (Second Brain)
+    ├── AGENTS.md / CLAUDE.md
+    ├── registry.md                   <- Unified 6-column section registry
+    ├── MEMORY.md
+    ├── 01_Core_Context/
+    ├── inbox/ notes/ projects/ logs/ archive/ templates/
+    └── skills/
 ```
 
-## 4. How to Add Custom commands
+---
 
-Adding your own commands to automate custom workflows (like deployments, database migrations, or code generation) is extremely simple:
+## 6. Adding Custom Commands
 
-1. **Create a Skill File**: Write a Markdown file (e.g., `./skills/deploy-aws.md` or `./work/skills/deploy-vercel.md`) outlining the step-by-step algorithm the agent must follow.
-2. **Register the Command**: Open `./skills/commands.md` and add a new row to the "Command Catalogue" table mapping your custom command (e.g., `deploy aws`) to the path of your new skill file.
-3. **Run the Command**: Simply type `deploy aws` in your CLI agent's chat, and the agent will load the skill and execute it.
+1. Create a Markdown skill file in `./skills/<name>.md` (global) or `./<env>/skills/<name>.md` (environment-scoped).
+2. Register the plain-word command in `./skills/commands.md`.
+3. Run `./skills/lint.ps1` (or `./skills/lint.sh`) to verify links and formatting.
 
-### Why No Slashes? (IDE UI Interception)
-
-Unlike some CLI tools that use `/command` syntax, LoomRoute commands are intentionally designed to be entered as plain words (e.g., `help` instead of `/help`):
-
-*   **System Slash Commands:** Terminal environments and IDE wrappers (like OpenCode Zen or Claude Code) have their own built-in commands prefixed with a slash (e.g., `/clear`, `/exit`, `/export`). These are intercepted at the GUI/client level.
-*   **LoomRoute Commands:** By using plain words (e.g., `troubleshoot`), the command bypasses client-level UI interception, goes straight to the AI agent as text, and triggers the corresponding workspace rules.
+Commands remain **slash-free** plain words (e.g. `help`, `lint`, `troubleshoot`) so terminal clients and IDE chat interfaces never intercept them as built-in slash commands.
