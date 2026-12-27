@@ -16,12 +16,11 @@ This guide explains how to install LoomRoute, connect your own AI agents (CLI to
 
 LoomRoute does not lock you into a fixed vendor list. It works across three levels so any user can connect the tools they already have.
 
-### Level A: Editors & IDEs (Cursor, Windsurf, Antigravity App, VS Code)
+### Level A: `AGENTS.md`-Compatible Editors (Antigravity App, VS Code, etc.)
 
 1. Open the LoomRoute root folder (or a registered project folder inside it) in your editor.
 2. Modern editors automatically read **`AGENTS.md`** at the root.
-3. For **Cursor**, LoomRoute also includes `.cursor/rules/loomroute.mdc` (`alwaysApply: true`), which points Cursor directly to `AGENTS.md` and `skills/loomroute.py route`.
-4. For **Claude Code**, the root `CLAUDE.md` points directly to `AGENTS.md`.
+3. For **Claude Code**, the root `CLAUDE.md` points directly to `AGENTS.md`.
 
 No launcher script is required for GUI editors.
 
@@ -206,7 +205,7 @@ powershell.exe -NoProfile -File .\skills\lint.ps1 -Full
 ## 7. Upgrading from LoomRoute v1.1.0
 
 1. Back up your workspace or commit your current Git state first.
-2. Add the new files: root `AGENTS.md`, per-environment `AGENTS.md`, `.cursor/rules/loomroute.mdc`, `skills/loomroute*.py`, `skills/memory.md`, `skills/agents.json`, `skills/agents.local.json.example`, `skills/start.*`, updated `skills/lint.*`, `skills/tests/`, and the updated `.gitignore` (excluding `skills/agents.local.json`, `individual/logs/Active_Projects/loomroute-v1/`, and `__pycache__/`).
+2. Add the new files: root `AGENTS.md`, per-environment `AGENTS.md`, `skills/loomroute*.py`, `skills/memory.md`, `skills/agents.json`, `skills/agents.local.json.example`, `skills/start.*`, updated `skills/lint.*`, `skills/tests/`, and the updated `.gitignore` (excluding `skills/agents.local.json`, `individual/logs/Active_Projects/loomroute-v1/`, and `__pycache__/`).
 3. Update root `CLAUDE.md` (pointing to `AGENTS.md`) and every environment's `CLAUDE.md` so each references `../AGENTS.md` and its local `registry.md` (required by the validator).
 4. Convert each environment's `registry.md` to the unified 6-column table (`Path | Name | Type | Aliases | Guides | Status`) and root `registry.md` to the 3-column table (`Environment | Purpose | Triggers`).
 5. Remove obsolete `<skills_loaded>` and `<compliance>` XML blocks from custom skills.

@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.0.0] - 2026-12-27
 
 ### Added
-- Unified `AGENTS.md` entry point at root and in each default environment (`work/`, `individual/`), plus `.cursor/rules/loomroute.mdc` adapter for Cursor
+- Unified `AGENTS.md` entry point at root and in each default environment (`work/`, `individual/`)
 - Universal programmatic router and CLI (`skills/loomroute.py`, Python 3.13+ standard library only) with zero hardcoded project names
 - Cross-agent append-only handoff memory (`skills/loomroute_memory.py` and `skills/memory.md`) supporting `checkpoint`, `resume`, and `recent`, SHA-256 tracked file change detection, secret filtering, optimistic locking, and Windows NTFS ACL inheritance safety
 - Configurable multi-agent support (`skills/agents.json` + gitignored `skills/agents.local.json` and `skills/agents.local.json.example`) with cross-platform launchers (`skills/start.ps1`, `skills/start.sh`) supporting `-List`/`--list`, `-Print`/`--print`, and `-Check`/`--check`

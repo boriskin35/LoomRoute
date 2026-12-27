@@ -26,7 +26,7 @@ LoomRoute v2.0 solves this with three layers:
 [User Request or Folder Open]
          |
          v
-1. AGENTS.md (Root)  <-- CLAUDE.md (Claude Code) / .cursor/rules/loomroute.mdc (Cursor)
+1. AGENTS.md (Root)  <-- CLAUDE.md (Claude Code)
          |
          v
 2. python skills/loomroute.py route "<summary>"
@@ -47,7 +47,7 @@ LoomRoute v2.0 solves this with three layers:
 
 LoomRoute separates **rule discovery** from **CLI launching**:
 
-- **Rule discovery (universal):** Root and per-environment `AGENTS.md` + `CLAUDE.md` + `.cursor/rules/loomroute.mdc`.
+- **Rule discovery (universal):** Root and per-environment `AGENTS.md` + `CLAUDE.md`.
 - **CLI profiles (`skills/agents.json` + gitignored `skills/agents.local.json`):** Stores command names, prompt argument templates (`{prompt}`), and launch mode (`cli` vs `manual`).
 - **Thin OS wrappers (`skills/start.ps1`, `skills/start.sh`):** Delegate agent discovery (`agents`), launch planning (`launch`), and universal prompt printing (`launch --print`) to `skills/loomroute.py` so Windows, macOS, and Linux behave identically without duplicating logic.
 
@@ -68,7 +68,6 @@ LoomRoute separates **rule discovery** from **CLI launching**:
 ./
 ├── AGENTS.md                         <- Unified workspace entry point
 ├── CLAUDE.md                         <- Claude Code pointer to AGENTS.md
-├── .cursor/rules/loomroute.mdc       <- Cursor automatic entry adapter
 ├── registry.md                       <- Global environments & triggers table
 ├── README.md / README.RU.md          <- Overview & quick start (EN / RU)
 ├── CHANGELOG.md                      <- Release history

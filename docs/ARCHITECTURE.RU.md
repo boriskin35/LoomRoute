@@ -26,7 +26,7 @@ LoomRoute v2.0 решает это через три слоя:
 [Запрос пользователя или открытие папки]
          │
          ▼
-1. AGENTS.md (Корень)  ◄── CLAUDE.md (Claude Code) / .cursor/rules/loomroute.mdc (Cursor)
+1. AGENTS.md (Корень)  ◄── CLAUDE.md (Claude Code)
          │
          ▼
 2. python skills/loomroute.py route "<краткое описание>"
@@ -47,7 +47,7 @@ LoomRoute v2.0 решает это через три слоя:
 
 LoomRoute разделяет **чтение правил** и **запуск консольных инструментов**:
 
-- **Чтение правил (для всех):** корневой и средовые `AGENTS.md`, указатели `CLAUDE.md` для Claude Code и переходник `.cursor/rules/loomroute.mdc` для Cursor.
+- **Чтение правил (для всех):** корневой и средовые `AGENTS.md` и указатели `CLAUDE.md` для Claude Code.
 - **Профили консольных агентов (`skills/agents.json` + личный `skills/agents.local.json`):** хранят имя команды, шаблон аргументов (`{prompt}`) и режим (`cli` или `manual`). Личный файл добавлен в `.gitignore` и не затирается при обновлениях.
 - **Тонкие обёртки запуска (`skills/start.ps1`, `skills/start.sh`):** всю логику проверки установленных программ (`agents`), подготовки запуска (`launch`) и вывода универсальной стартовой строки (`launch --print`) выполняет `skills/loomroute.py` — на Windows, macOS и Linux поведение полностью совпадает.
 
@@ -68,7 +68,6 @@ LoomRoute разделяет **чтение правил** и **запуск к�
 ./
 ├── AGENTS.md                         ← Единая точка входа для всех агентов
 ├── CLAUDE.md                         ← Указатель на AGENTS.md для Claude Code
-├── .cursor/rules/loomroute.mdc       ← Автоматический переходник для Cursor
 ├── registry.md                       ← Корневая таблица сред и триггеров
 ├── README.md / README.RU.md          ← Обзор и быстрый старт (EN / RU)
 ├── CHANGELOG.md                      ← История версий

@@ -8,7 +8,7 @@
 
 - **Python 3.13 или новее.** Достаточно стандартной библиотеки — устанавливать дополнительные пакеты не нужно.
 - **Windows PowerShell 5.1+** на Windows или **Bash** на macOS и Linux.
-- Любой ИИ-помощник: редактор (например, Cursor, Windsurf, Antigravity App) или консольный инструмент (Claude Code, Codex, OpenCode, Antigravity CLI, Hermes и другие).
+- Любой ИИ-помощник: консольный инструмент (Claude Code, Codex, OpenCode, Antigravity CLI, Hermes, FreeBuff, Qwen CLI, Kimi Code, DeepSeek Harness, MiMo Code и др.) или редактор с поддержкой `AGENTS.md` (Antigravity App, VS Code).
 
 ---
 
@@ -16,12 +16,11 @@
 
 LoomRoute не привязан к одному сервису. Подключение устроено на трёх уровнях — править код для добавления своих инструментов не нужно.
 
-### Уровень 1. Редакторы с окном (Cursor, Windsurf, Antigravity App, VS Code)
+### Уровень 1. Редакторы с поддержкой `AGENTS.md` (Antigravity App, VS Code и др.)
 
 1. Открой корневую папку LoomRoute (или папку зарегистрированного проекта) в своём редакторе.
 2. Современные редакторы автоматически читают **`AGENTS.md`** в корне.
-3. Для **Cursor** в репозиторий уже добавлен файл `.cursor/rules/loomroute.mdc` (`alwaysApply: true`), который сразу направляет редактор к `AGENTS.md` и навигатору `skills/loomroute.py route`.
-4. Для **Claude Code** в корне лежит короткий `CLAUDE.md` со ссылкой на `AGENTS.md`.
+3. Для **Claude Code** в корне лежит короткий `CLAUDE.md` со ссылкой на `AGENTS.md`.
 
 Скрипты запуска для графических редакторов не нужны.
 
@@ -206,7 +205,7 @@ powershell.exe -NoProfile -File .\skills\lint.ps1 -Full
 ## 7. Переход с LoomRoute v1.1.0 на v2.0
 
 1. Сделай резервную копию или зафиксируй текущее состояние в Git.
-2. Добавь новые и обновлённые файлы: корневой `AGENTS.md`, `AGENTS.md` в каждую среду, `.cursor/rules/loomroute.mdc`, `skills/loomroute*.py`, `skills/memory.md`, `skills/agents.json`, `skills/agents.local.json.example`, `skills/start.*`, обновлённые `skills/lint.*`, папку `skills/tests/` и обновлённый `.gitignore` (исключающий `skills/agents.local.json`, `individual/logs/Active_Projects/loomroute-v1/` и `__pycache__/`).
+2. Добавь новые и обновлённые файлы: корневой `AGENTS.md`, `AGENTS.md` в каждую среду, `skills/loomroute*.py`, `skills/memory.md`, `skills/agents.json`, `skills/agents.local.json.example`, `skills/start.*`, обновлённые `skills/lint.*`, папку `skills/tests/` и обновлённый `.gitignore` (исключающий `skills/agents.local.json`, `individual/logs/Active_Projects/loomroute-v1/` и `__pycache__/`).
 3. Обнови корневой `CLAUDE.md` (указатель на `AGENTS.md`) и `CLAUDE.md` каждой среды так, чтобы в них были ссылки на `../AGENTS.md` и местный `registry.md` (этого требует валидатор).
 4. Переведи корневой `registry.md` на таблицу из 3 столбцов (`Environment | Purpose | Triggers`), а реестр каждой среды — на таблицу из 6 столбцов (`Path | Name | Type | Aliases | Guides | Status`).
 5. Удали устаревшие XML-блоки `<skills_loaded>` и `<compliance>` из своих навыков в папке `skills/`.

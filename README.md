@@ -1,6 +1,6 @@
 # LoomRoute: Universal Agentic Context Scaffold v2.0.0
 
-A lightweight, isolated context-routing and cross-agent handoff framework for AI coding agents — both **terminal CLIs** (**Claude Code**, **Codex**, **OpenCode**, **Antigravity CLI**, **Hermes**, **FreeBuff**, or any custom CLI you add) and **GUI editors** (**Cursor**, **Windsurf**, **Antigravity App**, **VS Code**).
+A lightweight, isolated context-routing and cross-agent handoff framework for AI coding agents — **terminal CLIs** (**Claude Code**, **Codex**, **OpenCode**, **Antigravity CLI**, **Hermes**, **FreeBuff**, plus custom CLIs like **Qwen CLI**, **Kimi Code**, **DeepSeek Harness**, **MiMo Code**) and **`AGENTS.md`-compatible editors** (**Antigravity App**, **VS Code**).
 
 LoomRoute starts clean with two default environments (`work` and `individual`) and lets you add any environments you need. It keeps agent context focused, prevents cross-project leaks, and allows switching between different AI agents without losing state.
 
@@ -18,7 +18,7 @@ Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russ
 
 ## What's New in v2.0.0
 
-- **Unified `AGENTS.md` Standard:** Root and per-environment `AGENTS.md` files work across modern CLI tools and editors (with `CLAUDE.md` for Claude Code and `.cursor/rules/loomroute.mdc` for Cursor).
+- **Unified `AGENTS.md` Standard:** Root and per-environment `AGENTS.md` files work across modern CLI tools and editors (with `CLAUDE.md` pointing Claude Code to `AGENTS.md`).
 - **Programmatic Router (`skills/loomroute.py`):** Deterministic Python 3.13+ routing (`route`) driven purely by `registry.md` tables — zero hardcoded project names, zero external dependencies.
 - **Cross-Agent Handoff Memory (`skills/loomroute_memory.py`):** Append-only local checkpoints (`checkpoint`, `resume`, `recent`) with SHA-256 file change detection, secret filtering, optimistic concurrency, and Windows NTFS ACL inheritance safety across sandboxed accounts.
 - **Bring Your Own Agents (`skills/agents.json` + `skills/agents.local.json`):** Launch any configured CLI via `start.ps1` / `start.sh`, auto-detect installed tools (`-List` / `--list`), add custom CLIs without editing code, or print a universal startup prompt (`-Print` / `--print`) for any agent.
@@ -35,7 +35,7 @@ Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russ
    git clone https://github.com/boriskin35/LoomRoute.git
    cd LoomRoute
    ```
-2. Check which CLI agents are available on your machine (or open the folder directly in Cursor / Windsurf / Antigravity App):
+2. Check which CLI agents are available on your machine (or open the folder directly in Antigravity App / VS Code):
    ```powershell
    # Windows PowerShell
    & .\skills\start.ps1 -List
@@ -62,7 +62,6 @@ To connect your own custom CLI agent, copy `skills/agents.local.json.example` to
 ## Workspace Structure
 
 - `AGENTS.md` / `CLAUDE.md` — unified root entry point and workspace constitution.
-- `.cursor/rules/loomroute.mdc` — automatic entry adapter for Cursor.
 - `registry.md` — global table of environments and triggers.
 - `skills/` — Python engine (`loomroute.py`, `loomroute_memory.py`, `loomroute_lint.py`), agent profiles (`agents.json`), launchers (`start.ps1` / `start.sh`), linters (`lint.ps1` / `lint.sh`), tests (`tests/`), and global skills.
 - `templates/` — Method Karpati templates (`brief`, `brief-lite`, `checks`).
