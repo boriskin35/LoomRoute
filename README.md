@@ -1,14 +1,64 @@
-# LoomRoute: Universal Agentic Context Scaffold v2.0.0
+# LoomRoute
 
-A lightweight, isolated context-routing and cross-agent handoff framework for AI coding agents — **terminal CLIs** (**Claude Code**, **Codex**, **OpenCode**, **Antigravity CLI**, **Hermes**, **FreeBuff**, plus custom CLIs like **Qwen CLI**, **Kimi Code**, **DeepSeek Harness**, **MiMo Code**) and **`AGENTS.md`-compatible editors** (**Antigravity App**, **VS Code**).
+**One clean folder tree on your computer for all your AI assistants.**
 
-LoomRoute starts clean with two default environments (`work` and `individual`) and lets you add any environments you need. It keeps agent context focused, prevents cross-project leaks, and allows switching between different AI agents without losing state.
+Stop losing context, mixing up client or project files, and re-explaining tasks from scratch when one AI hits a usage limit. LoomRoute works with terminal AI agents (**Claude Code**, **Codex**, **OpenCode**, **Antigravity CLI**, **Hermes**, **FreeBuff**, plus custom CLIs like **Qwen CLI**, **Kimi Code**, **DeepSeek Harness**, **MiMo Code**) and **`AGENTS.md`-compatible editors** (**Antigravity App**, **VS Code**).
+
+<!-- Demo video placeholder: paste https://github.com/user-attachments/assets/... on its own line below -->
+
+---
+
+## Why Use LoomRoute
+
+- **Two spaces out of the box:** starts clean with `work/` (projects) and `individual/` (personal notes and second brain). Add your own environments for clients, video production, websites, learning, or anything else using the built-in guide.
+- **Strict folder boundaries:** each AI assistant works inside the active project or client folder without mixing up unrelated files.
+- **Switch AI mid-task without starting over:** when one agent hits a usage limit, it saves a short local handoff checkpoint (`checkpoint` / `resume`) with SHA-256 file change detection and secret filtering — open another AI and pick right up.
+- **100% local, zero dependencies:** plain Markdown + Python 3.13+ standard library only. Works on Windows, macOS, and Linux.
+
+---
+
+## Start in 1 Minute (Let Your AI Install It)
+
+You do not have to configure everything by hand:
+
+1. Copy the repository link: `https://github.com/boriskin35/LoomRoute`
+2. Open your AI assistant (`Claude Code`, `Codex`, `Antigravity`, `OpenCode`, etc.).
+3. Send this prompt in chat:
+
+```text
+Clone https://github.com/boriskin35/LoomRoute into a clean folder on my computer, check my installed AI tools, run the workspace verification check, and help me set up my first environment.
+```
+
+Prefer manual installation? See [Manual Setup & CLI](#manual-setup--cli) below.
+
+---
+
+## Hot Commands in Chat (No Slash Needed)
+
+Once LoomRoute is open, type short command words directly in your agent chat to trigger built-in workflows:
+
+| Command | What It Does |
+|---|---|
+| `help` | Show all available LoomRoute commands |
+| `lint` | Check workspace structure, registries, agent profiles, and run tests |
+| `brief <topic>` | Create a structured task brief before starting complex work |
+| `brief-lite <topic>` | Create a lightweight brief for smaller tasks |
+| `checks <topic>` | Create a verification checklist for the task |
+| `review` | Run a structured code review |
+| `note <text>` | Capture a quick note into `individual/inbox/` |
+| `notes` | List recent captured notes |
+| `log` | Write a daily process log entry |
+| `archive` / `eotod` | Archive a completed task or wrap up and distribute finished files |
+| `deploy vercel` / `deploy surge` | Run the project deployment checklist for Vercel or Surge |
+| `troubleshoot` / `anti-patterns` | Run step-by-step troubleshooting or view global prohibitions |
+
+Full list and CLI commands (`route`, `recent`, `resume`, `checkpoint`, `agents`): [skills/commands.md](./skills/commands.md).
 
 ---
 
 ## Bilingual Repository / Двуязычный репозиторий
 
-Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russian. You can remove the language you do not need:
+Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russian (see [README.RU.md](./README.RU.md)). You can remove the language you do not need:
 - **English only:** delete `README.RU.md`, `docs/USAGE.RU.md`, `docs/ARCHITECTURE.RU.md`, and `docs/METHOD_KARPATI.RU.md`.
 - **Russian only:** delete `README.md`, `docs/USAGE.md`, `docs/ARCHITECTURE.md`, and `docs/METHOD_KARPATI.md`, then rename `*.RU.md` to `*.md`.
 
@@ -16,17 +66,7 @@ Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russ
 
 ---
 
-## What's New in v2.0.0
-
-- **Unified `AGENTS.md` Standard:** Root and per-environment `AGENTS.md` files work across modern CLI tools and editors (with `CLAUDE.md` pointing Claude Code to `AGENTS.md`).
-- **Programmatic Router (`skills/loomroute.py`):** Deterministic Python 3.13+ routing (`route`) driven purely by `registry.md` tables — zero hardcoded project names, zero external dependencies.
-- **Cross-Agent Handoff Memory (`skills/loomroute_memory.py`):** Append-only local checkpoints (`checkpoint`, `resume`, `recent`) with SHA-256 file change detection, secret filtering, optimistic concurrency, and Windows NTFS ACL inheritance safety across sandboxed accounts.
-- **Bring Your Own Agents (`skills/agents.json` + `skills/agents.local.json`):** Launch any configured CLI via `start.ps1` / `start.sh`, auto-detect installed tools (`-List` / `--list`), add custom CLIs without editing code, or print a universal startup prompt (`-Print` / `--print`) for any agent.
-- **Automated Validator & Test Suite (`skills/lint.ps1` / `skills/lint.sh`):** Verifies structure, registries, aliases, guides, agent configs, UTF-8 integrity, and runs full regression tests (`-Full` / `--full`).
-
----
-
-## Quick Start
+## Manual Setup & CLI
 
 **Requirements:** Python 3.13+ (standard library only).
 
@@ -44,22 +84,30 @@ Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russ
    # macOS / Linux
    ./skills/start.sh --list
    ```
-3. Launch an available agent, or print a universal prompt for any other tool:
+3. Launch an available agent, or print a universal startup prompt for any other tool:
    ```powershell
    & .\skills\start.ps1 opencode
    # or for any agent not in agents.json:
    & .\skills\start.ps1 -Print
    ```
-4. Verify your workspace:
+4. Verify your workspace and run the full test suite:
    ```powershell
    powershell.exe -NoProfile -File .\skills\lint.ps1 -Full
    ```
 
-To connect your own custom CLI agent, copy `skills/agents.local.json.example` to `skills/agents.local.json` and add a 4-line profile. See [docs/USAGE.md](./docs/USAGE.md) for full instructions.
+To connect a custom CLI agent, copy `skills/agents.local.json.example` to `skills/agents.local.json` and add a 4-line profile. See [docs/USAGE.md](./docs/USAGE.md) for full instructions.
 
 ---
 
-## Workspace Structure
+## What's Inside (v2.0.0)
+
+- **Unified `AGENTS.md` Standard:** Root and per-environment `AGENTS.md` files work across modern CLI tools and editors (with `CLAUDE.md` pointing Claude Code to `AGENTS.md`).
+- **Programmatic Router (`skills/loomroute.py`):** Deterministic Python 3.13+ routing (`route`) driven purely by `registry.md` tables — zero hardcoded project names.
+- **Cross-Agent Handoff Memory (`skills/loomroute_memory.py`):** Append-only local checkpoints (`checkpoint`, `resume`, `recent`) with SHA-256 file change detection, secret filtering, optimistic concurrency, and Windows NTFS ACL inheritance safety.
+- **Bring Your Own Agents (`skills/agents.json` + `skills/agents.local.json`):** Launch configured CLIs via `start.ps1` / `start.sh`, auto-detect installed tools, or print a universal prompt (`-Print` / `--print`).
+- **Automated Validator & Tests (`skills/lint.ps1` / `skills/lint.sh`):** Checks structure, registries, aliases, guides, agent configs, UTF-8 integrity, and runs regression tests (`-Full` / `--full`).
+
+### Workspace Structure
 
 - `AGENTS.md` / `CLAUDE.md` — unified root entry point and workspace constitution.
 - `registry.md` — global table of environments and triggers.
