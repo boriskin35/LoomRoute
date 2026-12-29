@@ -4,7 +4,9 @@
 
 Stop losing context, mixing up client or project files, and re-explaining tasks from scratch when one AI hits a usage limit. LoomRoute works with terminal AI agents (**Claude Code**, **Codex**, **OpenCode**, **Antigravity CLI**, **Hermes**, **FreeBuff**, plus custom CLIs like **Qwen CLI**, **Kimi Code**, **DeepSeek Harness**, **MiMo Code**) and **`AGENTS.md`-compatible editors** (**Antigravity App**, **VS Code**).
 
-<!-- Demo video placeholder: paste https://github.com/user-attachments/assets/... on its own line below -->
+### 1-Minute Overview
+
+https://github.com/user-attachments/assets/45663fa1-9ee0-4951-96d8-84d45768ec82
 
 ---
 

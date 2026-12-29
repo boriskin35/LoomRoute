@@ -4,7 +4,9 @@
 
 Перестаньте путать файлы между проектами, терять историю работы и объяснять задачу с нуля, когда у одного ИИ заканчивается лимит. LoomRoute работает с консольными агентами (**Claude Code**, **Codex**, **OpenCode**, **Antigravity CLI**, **Hermes**, **FreeBuff**, а также с любыми подключаемыми CLI вроде **Qwen CLI**, **Kimi Code**, **DeepSeek Harness**, **MiMo Code**) и **редакторами с поддержкой `AGENTS.md`** (**Antigravity App**, **VS Code**).
 
-<!-- Место для видео: вставьте ссылку https://github.com/user-attachments/assets/... отдельной строкой ниже -->
+### Обзор за 1 минуту (на английском)
+
+https://github.com/user-attachments/assets/45663fa1-9ee0-4951-96d8-84d45768ec82
 
 ---
 
