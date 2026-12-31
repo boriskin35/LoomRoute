@@ -13,7 +13,7 @@ https://github.com/user-attachments/assets/45663fa1-9ee0-4951-96d8-84d45768ec82
 ## Why Use LoomRoute
 
 - **Two spaces out of the box:** starts clean with `work/` (projects) and `individual/` (personal notes and second brain). Add your own environments for clients, video production, websites, learning, or anything else using the built-in guide.
-- **Strict folder boundaries:** each AI assistant works inside the active project or client folder without mixing up unrelated files.
+- **Structured project boundaries:** routing selects one active project or client folder and loads only its rules, helping reduce accidental context mix-ups between spaces.
 - **Switch AI mid-task without starting over:** when one agent hits a usage limit, it saves a short local handoff checkpoint (`checkpoint` / `resume`) with SHA-256 file change detection and secret filtering — open another AI and pick right up.
 - **100% local, zero dependencies:** plain Markdown + Python 3.13+ standard library only. Works on Windows, macOS, and Linux.
 
@@ -105,7 +105,7 @@ To connect a custom CLI agent, copy `skills/agents.local.json.example` to `skill
 
 - **Unified `AGENTS.md` Standard:** Root and per-environment `AGENTS.md` files work across modern CLI tools and editors (with `CLAUDE.md` pointing Claude Code to `AGENTS.md`).
 - **Programmatic Router (`skills/loomroute.py`):** Deterministic Python 3.13+ routing (`route`) driven purely by `registry.md` tables — zero hardcoded project names.
-- **Cross-Agent Handoff Memory (`skills/loomroute_memory.py`):** Append-only local checkpoints (`checkpoint`, `resume`, `recent`) with SHA-256 file change detection, secret filtering, optimistic concurrency, and Windows NTFS ACL inheritance safety.
+- **Cross-Agent Handoff Memory (`skills/loomroute_memory.py`):** Append-only local checkpoints (`checkpoint`, `resume`, `recent`) with SHA-256 file change detection (for listed tracked files), best-effort secret filtering, optimistic concurrency, and Windows NTFS ACL inheritance compatibility.
 - **Bring Your Own Agents (`skills/agents.json` + `skills/agents.local.json`):** Launch configured CLIs via `start.ps1` / `start.sh`, auto-detect installed tools, or print a universal prompt (`-Print` / `--print`).
 - **Automated Validator & Tests (`skills/lint.ps1` / `skills/lint.sh`):** Checks structure, registries, aliases, guides, agent configs, UTF-8 integrity, and runs regression tests (`-Full` / `--full`).
 
@@ -129,6 +129,17 @@ To connect a custom CLI agent, copy `skills/agents.local.json.example` to `skill
 - **Handoff Memory Spec:** [skills/memory.md](./skills/memory.md)
 - **Command Catalogue:** [skills/commands.md](./skills/commands.md)
 - **Changelog:** [CHANGELOG.md](./CHANGELOG.md)
+
+---
+
+## Security Limitations & Scope
+
+LoomRoute is a **workspace routing and context-separation framework**, not an operating-system sandbox:
+
+- **Not a filesystem sandbox:** Boundaries between environments and projects are organizational rules enforced through `registry.md`, `AGENTS.md`, and Python validation. LoomRoute does not restrict OS-level file permissions.
+- **Agent compliance still matters:** The router and handoff engine (`loomroute.py`, `loomroute_memory.py`) reject path escapes, symlinks, and cross-owner checkpoints inside their own tools, but an AI agent launched from the workspace root can still read or edit sibling folders if it ignores instructions or is directed there by the user.
+- **Not a multi-tenant confidentiality boundary:** On shared machines or accounts that share access to the workspace folder, inherited Windows NTFS permissions allow those accounts to read handoff logs. For strict client isolation, use separate OS users, separate workspaces, or containers.
+- **Best-effort secret filtering:** Checkpoint validation blocks common credential patterns and secret filenames, but cannot guarantee detection of every sensitive value — never place passwords, API keys, or private credentials into handoff summaries.
 
 ---
 

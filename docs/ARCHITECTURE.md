@@ -4,12 +4,12 @@ This document explains the design principles, deterministic routing engine, cros
 
 ---
 
-## 1. Design Philosophy: Isolated Contexts & Zero Hardcoding
+## 1. Design Philosophy: Separated Contexts & Zero Hardcoding
 
 AI coding agents degrade as workspaces grow: unrelated rules compete for attention, cross-project paths leak into edits, and switching from one agent to another loses state.
 
-LoomRoute v2.0 solves this with three layers:
-1. **Isolated environments** (`work/`, `individual/`, plus any user-added environments) — each has its own rules, local skills, and `registry.md`.
+LoomRoute v2.0 addresses this with three layers:
+1. **Logically separated environments** (`work/`, `individual/`, plus any user-added environments) — each has its own rules, local skills, and `registry.md`.
 2. **Data-driven programmatic routing** (`skills/loomroute.py`) — the engine contains zero hardcoded project names; all environments, projects, aliases, refinements, and disambiguations live in Markdown tables (`registry.md`).
 3. **Append-only local handoff memory** (`skills/loomroute_memory.py`) — agents save compact state summaries and file checksums so another agent can take over cleanly without reading raw chat transcripts.
 
@@ -35,7 +35,7 @@ LoomRoute v2.0 solves this with three layers:
    - Returns status: "selected" (owner, target, read[]) OR "clarify" (choices[])
          |
          v
-3. Load `read[]` in order -> run `resume OWNER` -> execute within owner boundaries
+3. Load `read[]` in order -> run `resume OWNER` -> execute within the selected owner's scope by protocol
          |
          v
 4. After meaningful edits -> save `checkpoint OWNER` (skipped on read-only tasks)
@@ -57,8 +57,8 @@ LoomRoute separates **rule discovery** from **CLI launching**:
 
 - Stored under `individual/logs/Active_Projects/loomroute-v1/<sha256(owner)>/<12-digit-revision>/` (gitignored).
 - Each revision contains `summary.json` (metadata + `state_sha256`) and `state.json` (summary + SHA-256 of tracked files).
-- **Atomic publishing with ACL safety:** Writes both JSON files with `fsync` inside a `.tmp-<uuid>` staging folder created via normal `mkdir()` (preserving Windows NTFS permission inheritance across sandboxed accounts), then atomically renames `ready` to the next 12-digit revision number.
-- **Safety guards:** Rejects symlinks, junctions, hardlinks, path escapes, secret filenames, and common credential patterns; enforces optimistic locking via `revision`.
+- **Atomic publishing with NTFS inheritance:** Writes both JSON files with `fsync` inside a `.tmp-<uuid>` staging folder created via normal `mkdir()` (preserving Windows NTFS permission inheritance across sandboxed accounts — note that any account with access to the shared workspace folder can read inherited checkpoint files), then atomically renames `ready` to the next 12-digit revision number.
+- **Engine-level safety guards:** Rejects symlinks, junctions, hardlinks, path escapes, secret filenames, and common credential patterns inside checkpoint commands; enforces optimistic locking via `revision`. These checks protect the memory engine itself and do not replace OS-level sandboxing for the AI agent process.
 
 ---
 
