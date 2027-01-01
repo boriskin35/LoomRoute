@@ -55,10 +55,12 @@ LoomRoute separates **rule discovery** from **CLI launching**:
 
 ## 4. Handoff Memory Design (`skills/loomroute_memory.py`)
 
-- Stored under `individual/logs/Active_Projects/loomroute-v1/<sha256(owner)>/<12-digit-revision>/` (gitignored).
-- Each revision contains `summary.json` (metadata + `state_sha256`) and `state.json` (summary + SHA-256 of tracked files).
-- **Atomic publishing with NTFS inheritance:** Writes both JSON files with `fsync` inside a `.tmp-<uuid>` staging folder created via normal `mkdir()` (preserving Windows NTFS permission inheritance across sandboxed accounts — note that any account with access to the shared workspace folder can read inherited checkpoint files), then atomically renames `ready` to the next 12-digit revision number.
-- **Engine-level safety guards:** Rejects symlinks, junctions, hardlinks, path escapes, secret filenames, and common credential patterns inside checkpoint commands; enforces optimistic locking via `revision`. These checks protect the memory engine itself and do not replace OS-level sandboxing for the AI agent process.
+- Stored under `individual/logs/Active_Projects/loomroute-v1/` (gitignored):
+  - `<sha256(owner)>/<12-digit-revision>/` — immutable `summary.json` (`schema_version: 2`, `prev_sha256`, `state_sha256`) and `state.json`.
+  - `_heads/<sha256(owner)>.head` — independent, bounded per-owner head pointer updated atomically (`tmp -> fsync -> os.replace`).
+  - `_heads/<sha256(owner)>.txn` & `.lock` — temporary write-ahead transaction marker and per-owner lock during `save()`.
+- **Failure isolation & recovery:** Each owner has isolated head/lock/transaction metadata so corruption in one owner does not block others. If a save fails after publishing a revision folder and before updating `.head`, `save()` reports a recovery diagnostic and `resume` (`load()`) verifies `.txn` and finalizes `.head` cleanly.
+- **Engine-level safety guards & limits:** Rejects symlinks, junctions, hardlinks, path escapes, secret filenames, and common credential patterns; verifies the entire revision chain `1..N`. Does not replace OS-level sandboxing or external backups (deleting the entire local store including `_heads/` cannot be detected locally).
 
 ---
 
@@ -79,6 +81,7 @@ LoomRoute separates **rule discovery** from **CLI launching**:
 │   ├── loomroute.py                  <- Router, handoff CLI, agent manager
 │   ├── loomroute_memory.py           <- Append-only handoff memory engine
 │   ├── loomroute_lint.py             <- Universal workspace validator
+│   ├── loomroute_safecopy.py         <- Verified SAFE_COPY / SAFE_MOVE helper
 │   ├── agents.json                   <- Built-in CLI agent profiles
 │   ├── agents.local.json.example     <- Template for user-local agent profiles
 │   ├── start.ps1 / start.sh          <- Cross-platform CLI launchers
@@ -94,7 +97,7 @@ LoomRoute separates **rule discovery** from **CLI launching**:
 └── individual/                       <- Default personal environment (Second Brain)
     ├── AGENTS.md / CLAUDE.md
     ├── registry.md                   <- Unified 6-column section registry
-    ├── MEMORY.md
+    ├── MEMORY.example.md             <- Starter template (personal MEMORY.md is gitignored)
     ├── 01_Core_Context/
     ├── inbox/ notes/ projects/ logs/ archive/ templates/
     └── skills/

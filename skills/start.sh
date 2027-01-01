@@ -105,5 +105,7 @@ if plan["mode"] == "manual":
     label = plan["label"]
     print(f"{label} -- paste this prompt if LoomRoute rules are not loaded automatically:")
     print(plan["prompt"])
+sys.stdout.flush()
+sys.stderr.flush()
 os.execv(plan["executable"], [plan["executable"], *plan["arguments"]])
 ' "$ROUTER" "$AGENT"

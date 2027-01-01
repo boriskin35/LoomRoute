@@ -141,7 +141,7 @@ python -B -X utf8 skills/loomroute.py route "проверь дашборд"
 - `status: "selected"` — найден конкретный владелец (`owner`), цель (`target`) и список инструкций (`read`).
 - `status: "clarify"` — найдено несколько подходящих объектов; агент обязан уточнить выбор до начала правок.
 
-Короткая заметка о проекте автоматически направляется во входящие (`individual/inbox`) со ссылкой на этот проект:
+Короткая заметка из корня (или из среды `individual/`) сразу направляется во входящие (`individual/inbox`) с автоматической ссылкой на проект. Если вызвать её из другой среды (например, `work/`), навигатор сохраняет границы `in_scope()` и возвращает `clarify` со ссылкой на проект, чтобы ты подтвердил переход в `individual/inbox`:
 
 ```powershell
 python -B -X utf8 skills/loomroute.py route "запиши идею для myapp"
@@ -195,18 +195,35 @@ powershell.exe -NoProfile -File .\skills\lint.ps1 -Full
 ```
 
 ```bash
-# macOS / Linux
-./skills/lint.sh
-./skills/lint.sh --full
+# macOS / Linux (через bash работает гарантированно, даже после распаковки ZIP)
+bash ./skills/lint.sh
+bash ./skills/lint.sh --full
 ```
 
 ---
 
-## 7. Переход с LoomRoute v1.1.0 на v2.0
+## 7. Безопасное обновление (с v1.1.0 / v2.0.0 / v2.0.1 до v2.0.2)
 
+### Проверка приватности при переходе с v2.0.0
+В v2.0.2 личные файлы второго мозга (`individual/MEMORY.md`, `individual/01_Core_Context/*.md` кроме `_README.md` и `*.example.md`, `individual/inbox/`, `individual/notes/`, `individual/logs/Daily_Insights/`, `individual/logs/Active_Projects/`, а также `/archive/*`) исключены в `.gitignore`, а стартовые шаблоны переименованы в `*.example.md`.
+
+**Важно:** сам по себе `.gitignore` не снимает с учёта файлы, которые уже были добавлены в Git раньше:
+1. Сначала скопируй свои личные файлы в резервную папку за пределами репозитория.
+2. Проверь, какие личные файлы сейчас отслеживаются Git:
+   ```bash
+   git ls-files individual/ archive/
+   ```
+3. После проверки списка убери их из отслеживания Git **без удаления с диска** командой `git rm --cached <путь>`.
+4. Если чувствительные данные ранее уже отправлялись в публичный репозиторий на GitHub, отдельно оцени необходимость отзыва ключей и очистки истории Git — никогда не переписывай историю автоматически без проверенной резервной копии.
+
+### Миграция памяти (v2.0.0 / v2.0.1 → v2.0.2)
+- Записи v2.0.0 продолжают читаться и автоматически связываются в цепочку v2.0.2 при следующем `checkpoint`.
+- Записи из общего журнала v2.0.1 (`.heads.jsonl`) безопасно и повторяемо переносятся в раздельные файлы `_heads/<ключ>.head`.
+
+### Переход с LoomRoute v1.1.0
 1. Сделай резервную копию или зафиксируй текущее состояние в Git.
-2. Добавь новые и обновлённые файлы: корневой `AGENTS.md`, `AGENTS.md` в каждую среду, `skills/loomroute*.py`, `skills/memory.md`, `skills/agents.json`, `skills/agents.local.json.example`, `skills/start.*`, обновлённые `skills/lint.*`, папку `skills/tests/` и обновлённый `.gitignore` (исключающий `skills/agents.local.json`, `individual/logs/Active_Projects/loomroute-v1/` и `__pycache__/`).
+2. Добавь новые и обновлённые файлы: корневой `AGENTS.md`, `AGENTS.md` в каждую среду, `skills/loomroute*.py`, `skills/memory.md`, `skills/agents.json`, `skills/agents.local.json.example`, `skills/start.*`, обновлённые `skills/lint.*`, папку `skills/tests/` и обновлённый `.gitignore`.
 3. Обнови корневой `CLAUDE.md` (указатель на `AGENTS.md`) и `CLAUDE.md` каждой среды так, чтобы в них были ссылки на `../AGENTS.md` и местный `registry.md` (этого требует валидатор).
 4. Переведи корневой `registry.md` на таблицу из 3 столбцов (`Environment | Purpose | Triggers`), а реестр каждой среды — на таблицу из 6 столбцов (`Path | Name | Type | Aliases | Guides | Status`).
 5. Удали устаревшие XML-блоки `<skills_loaded>` и `<compliance>` из своих навыков в папке `skills/`.
-6. Запусти `lint.ps1 -Full` (или `lint.sh --full`) и проверь, что все тесты прошли без ошибок.
+6. Запусти `lint.ps1 -Full` (или `bash ./skills/lint.sh --full`) и проверь, что все тесты прошли без ошибок.

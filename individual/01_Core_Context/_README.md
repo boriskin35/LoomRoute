@@ -1,18 +1,19 @@
-# Context Rules
+# Core Context Rules
 
-## Core Context
-This folder (`./individual/01_Core_Context/`) contains the user's personal profile and preferences.
+## Purpose
+This folder (`./individual/01_Core_Context/`) stores starter templates (`*.example.md`) and your personal local context files (`*.md`).
 
-## Usage
-- **Always read** these files before working in any environment.
-- **Reference** this context when making decisions about communication style, project priorities, and technical choices.
-- **Update** when preferences change or new projects start.
+## Privacy by Default
+- Only `_README.md` and `*.example.md` templates are tracked in Git.
+- Copy any `*.example.md` file to the matching `*.md` name (for example, `communication-preferences.example.md` -> `communication-preferences.md`) to personalize it.
+- Your personal `.md` files in this folder are ignored by `.gitignore` so personal details are not accidentally committed.
+
+## Usage (Aligned with Root `AGENTS.md`)
+- `communication-preferences.md` (when created) is automatically included by `loomroute.py` when present.
+- Read `user-profile.md`, `active-projects.md`, and `tech-stack.md` **only when relevant** to the current task — do not load all personal files blindly into unrelated tasks.
 
 ## File Descriptions
-- `user-profile.md` — Who you are professionally
-- `active-projects.md` — What you're working on now
-- `communication-preferences.md` — How you want to interact
-- `tech-stack.md` — What tools you use
-
----
-*This file describes the purpose of the folder. Do not modify unless changing the structure.*
+- `user-profile.md` (from `user-profile.example.md`) — Professional role, goals, and working style
+- `active-projects.md` (from `active-projects.example.md`) — Overview of current priorities
+- `communication-preferences.md` (from `communication-preferences.example.md`) — Language, detail level, and tone
+- `tech-stack.md` (from `tech-stack.example.md`) — Preferred tools and environments

@@ -83,12 +83,90 @@ class AgentsConfigTest(unittest.TestCase):
             plan_launch(self.root, self.root, "nonexistent-agent")
 
     def test_invalid_local_schema_rejected(self):
-        (self.root / "skills/agents.local.json").write_text(
-            json.dumps({"agents": {"bad": {"command": "", "mode": "cli"}}}),
-            encoding="utf-8",
+        for bad_cfg in (
+            {"agents": {"bad": {"command": "", "mode": "cli"}}},
+            {"schemaVersion": 999, "agents": {"ok": {"command": "x", "args": ["{prompt}"], "mode": "cli"}}},
+            {"agents": {"bad": {"command": "x", "args": ["{prompt}"], "mode": "cli", "unknown": 1}}},
+            {"agents": {"bad": {"command": "x", "args": ["--no-prompt"], "mode": "cli"}}},
+        ):
+            with self.subTest(bad_cfg=bad_cfg):
+                (self.root / "skills/agents.local.json").write_text(
+                    json.dumps(bad_cfg), encoding="utf-8"
+                )
+                with self.assertRaises(ValueError):
+                    load_agents(self.root)
+
+    def test_launch_rejects_unregistered_folder(self):
+        unregistered = self.root / "work/unregistered-app"
+        unregistered.mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "unregistered"):
+            plan_launch(self.root, unregistered, "codex")
+
+    def test_root_launch_prompt_avoids_empty_route_contradiction(self):
+        plan = plan_launch(self.root, self.root, "codex")
+        self.assertEqual(plan["owner"], ".")
+        self.assertIn('route "<task>"', plan["prompt"])
+
+    def test_end_to_end_cli_lifecycle_and_scope_consistency(self):
+        router = str(self.root / "skills/loomroute.py")
+        env = dict(os.environ)
+
+        def cli(cwd: Path, *cmd_args: str, stdin_text: str | None = None):
+            return subprocess.run(
+                [sys.executable, "-B", "-X", "utf8", router, *cmd_args],
+                cwd=str(cwd),
+                input=stdin_text,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+            )
+
+        # 1. Route from work/
+        r1 = cli(self.root / "work", "route")
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        routed = json.loads(r1.stdout)
+        self.assertEqual(routed["status"], "selected")
+        self.assertEqual(routed["owner"], "work")
+
+        # 2. Cross-env route and cross-env resume both blocked from work/
+        r_cross = cli(self.root / "work", "route", "individual")
+        self.assertEqual(r_cross.returncode, 0)
+        self.assertEqual(json.loads(r_cross.stdout)["status"], "clarify")
+        res_cross = cli(self.root / "work", "resume", "individual")
+        self.assertNotEqual(res_cross.returncode, 0)
+
+        # 3. Launch plan -> resume (rev 0) -> checkpoint (rev 1) -> edit -> resume detects change
+        launch = cli(self.root / "work", "launch", "--print")
+        self.assertEqual(launch.returncode, 0, launch.stdout + launch.stderr)
+        self.assertEqual(json.loads(launch.stdout)["owner"], "work")
+
+        res0 = cli(self.root / "work", "resume", "work")
+        self.assertEqual(res0.returncode, 0)
+        self.assertEqual(json.loads(res0.stdout)["revision"], 0)
+
+        tracked = self.root / "work/notes.txt"
+        tracked.write_text("v1", encoding="utf-8")
+        payload = json.dumps(
+            {
+                "revision": 0,
+                "agent": "Codex",
+                "done": "Created notes",
+                "checked": "Verified file exists",
+                "next": "Review notes",
+                "files": ["notes.txt"],
+            }
         )
-        with self.assertRaises(ValueError):
-            load_agents(self.root)
+        cp = cli(self.root / "work", "checkpoint", "work", stdin_text=payload)
+        self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
+        self.assertEqual(json.loads(cp.stdout)["revision"], 1)
+
+        tracked.write_text("v2", encoding="utf-8")
+        res1 = cli(self.root / "work", "resume", "work")
+        self.assertEqual(res1.returncode, 0)
+        state = json.loads(res1.stdout)
+        self.assertEqual(state["revision"], 1)
+        self.assertEqual(state["changed"], ["notes.txt"])
 
     def test_list_agents_reports_structure(self):
         rows = list_agents(self.root)

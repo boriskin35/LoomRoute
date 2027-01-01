@@ -82,6 +82,114 @@ class LintTest(unittest.TestCase):
         state_file.unlink()
         self.assertTrue(any("Corrupted" in e for e in lint.audit(ws)))
 
+    def test_detects_corrupted_old_revision_and_silent_rollback(self):
+        import loomroute_memory as memory
+
+        ws = self._copy_workspace()
+        base_payload = {
+            "agent": "Codex",
+            "done": "Saved",
+            "checked": "Verified",
+            "next": "Next",
+            "files": [],
+        }
+        memory.save(ws, ".", {**base_payload, "revision": 0})
+        memory.save(ws, ".", {**base_payload, "revision": 1, "done": "Saved v2"})
+        self.assertEqual(lint.audit(ws), [])
+
+        # Corrupt revision 1 while revision 2 is intact
+        rev1_state = next((ws / "individual/logs/Active_Projects/loomroute-v1").rglob("000000000001/state.json"))
+        orig = rev1_state.read_bytes()
+        rev1_state.write_text("{broken", encoding="utf-8")
+        self.assertTrue(any("Corrupted" in e for e in lint.audit(ws)))
+
+        # Restore revision 1, then simulate silent rollback by removing revision 2
+        rev1_state.write_bytes(orig)
+        self.assertEqual(lint.audit(ws), [])
+        rev2_dir = next(
+            p for p in (ws / "individual/logs/Active_Projects/loomroute-v1").rglob("000000000002") if p.is_dir()
+        )
+        shutil.rmtree(rev2_dir)
+        self.assertTrue(any("Corrupted" in e for e in lint.audit(ws)))
+
+    def test_detects_external_and_broken_symlinks_without_crashing(self):
+        import os
+        import subprocess
+
+        ws = self._copy_workspace()
+        outside = ws.parent / "outside-secret.md"
+        outside.write_text("outside", encoding="utf-8")
+        ext_link = ws / "docs/external-link.md"
+        broken_link = ws / "docs/broken-link.md"
+        try:
+            ext_link.symlink_to(outside)
+            broken_link.symlink_to(ws.parent / "does-not-exist.md")
+            errors = lint.audit(ws)
+            self.assertTrue(any("external-link.md" in e for e in errors))
+            self.assertTrue(any("broken-link.md" in e for e in errors))
+            return
+        except OSError:
+            if os.name != "nt":
+                raise
+
+        # On Windows without Developer Mode, test NTFS directory junctions (no elevation needed)
+        outside_dir = ws.parent / "outside-dir"
+        outside_dir.mkdir()
+        (outside_dir / "secret.md").write_text("outside", encoding="utf-8")
+        junction = ws / "docs/ext-junction"
+        subprocess.run(
+            ["cmd.exe", "/c", "mklink", "/J", str(junction), str(outside_dir)],
+            capture_output=True,
+            check=True,
+        )
+        errors = lint.audit(ws)
+        self.assertTrue(any("ext-junction" in e for e in errors))
+
+    def test_l01_invalid_utf8_in_core_files_reports_clean_error_without_traceback(self):
+        import subprocess
+
+        for rel in (
+            "CLAUDE.md",
+            "work/AGENTS.md",
+            "skills/commands.md",
+            "templates/checks.template.md",
+        ):
+            with self.subTest(rel=rel):
+                ws = self._copy_workspace()
+                target = ws / rel
+                orig = target.read_bytes()
+                target.write_bytes(b"\xff\xfeinvalid-utf8")
+                errors = lint.audit(ws)
+                self.assertTrue(any(rel in e for e in errors), f"Expected diagnostic for {rel}, got {errors}")
+                # Restore and confirm clean pass again
+                target.write_bytes(orig)
+                self.assertEqual(lint.audit(ws), [])
+
+        # Verify CLI exits non-zero cleanly without traceback on corrupted root CLAUDE.md
+        ws = self._copy_workspace()
+        (ws / "CLAUDE.md").write_bytes(b"\xff\xfeinvalid")
+        proc = subprocess.run(
+            [sys.executable, "-B", "-X", "utf8", str(ws / "skills/loomroute_lint.py")],
+            cwd=str(ws),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("CLAUDE.md", proc.stdout)
+
+    def test_l02_empty_table_invalid_header_detected_while_valid_empty_passes(self):
+        ws = self._copy_workspace()
+        self.assertEqual(lint.audit(ws), [])
+        reg = ws / "work/registry.md"
+        reg.write_text(
+            reg.read_text(encoding="utf-8") + "\n| Path | Wrong | Wrong |\n|---|---|---|\n",
+            encoding="utf-8",
+        )
+        errors = lint.audit(ws)
+        self.assertTrue(any("unexpected table header" in e for e in errors))
+
 
 if __name__ == "__main__":
     unittest.main()

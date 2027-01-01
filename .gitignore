@@ -1,11 +1,33 @@
-# Environment variables
+# Environment variables (keep example/template files tracked)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.template
 
-# Local user agent overrides and handoff state
+# Local user agent overrides, handoff state, and project logs
 skills/agents.local.json
-individual/logs/Active_Projects/loomroute-v1/
+individual/logs/Active_Projects/*
+!individual/logs/Active_Projects/.gitkeep
+
+# Local archives and backups (keep tracked placeholder only)
+/archive/*
+!/archive/.gitkeep
+
+# Personal Second Brain & Core Context (keep tracked templates/examples only)
+individual/MEMORY.md
+individual/01_Core_Context/*.md
+!individual/01_Core_Context/_README.md
+!individual/01_Core_Context/*.example.md
+individual/inbox/*
+!individual/inbox/.gitkeep
+individual/notes/*
+!individual/notes/example-note.md
+individual/logs/Daily_Insights/*
+!individual/logs/Daily_Insights/.gitkeep
+individual/projects/*
+!individual/projects/.gitkeep
+individual/archive/*
+!individual/archive/.gitkeep
 
 # Python caches
 __pycache__/

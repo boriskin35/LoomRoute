@@ -83,8 +83,8 @@ Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russ
    & .\skills\start.ps1 -List
    ```
    ```bash
-   # macOS / Linux
-   ./skills/start.sh --list
+   # macOS / Linux (use `bash` if ZIP extraction stripped execute bits)
+   bash ./skills/start.sh --list
    ```
 3. Launch an available agent, or print a universal startup prompt for any other tool:
    ```powershell
@@ -101,13 +101,14 @@ To connect a custom CLI agent, copy `skills/agents.local.json.example` to `skill
 
 ---
 
-## What's Inside (v2.0.0)
+## What's Inside (v2.0.2)
 
 - **Unified `AGENTS.md` Standard:** Root and per-environment `AGENTS.md` files work across modern CLI tools and editors (with `CLAUDE.md` pointing Claude Code to `AGENTS.md`).
-- **Programmatic Router (`skills/loomroute.py`):** Deterministic Python 3.13+ routing (`route`) driven purely by `registry.md` tables — zero hardcoded project names.
-- **Cross-Agent Handoff Memory (`skills/loomroute_memory.py`):** Append-only local checkpoints (`checkpoint`, `resume`, `recent`) with SHA-256 file change detection (for listed tracked files), best-effort secret filtering, optimistic concurrency, and Windows NTFS ACL inheritance compatibility.
+- **Programmatic Router (`skills/loomroute.py`):** Deterministic Python 3.13+ routing (`route`) driven purely by `registry.md` tables with unified `in_scope()` enforcement, parent guide inheritance, and case-preserving explicit paths — zero hardcoded project names.
+- **Cross-Agent Handoff Memory (`skills/loomroute_memory.py`):** Append-only local checkpoints (`checkpoint`, `resume`, `recent`) with full-history hash chains, per-owner isolated head pointers and write-ahead recovery (`_heads/`), SHA-256 tracked file change detection, best-effort secret filtering, and Windows NTFS ACL inheritance compatibility.
+- **Verified File Copy/Move Helper (`skills/loomroute_safecopy.py`):** Cross-platform Python stdlib helper separating `copy` and `move` with empty-directory and SHA-256 verification, symlink rejection, backup completeness checks, and pre-delete stability checks.
 - **Bring Your Own Agents (`skills/agents.json` + `skills/agents.local.json`):** Launch configured CLIs via `start.ps1` / `start.sh`, auto-detect installed tools, or print a universal prompt (`-Print` / `--print`).
-- **Automated Validator & Tests (`skills/lint.ps1` / `skills/lint.sh`):** Checks structure, registries, aliases, guides, agent configs, UTF-8 integrity, and runs regression tests (`-Full` / `--full`).
+- **Automated Validator & Tests (`skills/lint.ps1` / `skills/lint.sh`):** Safe symlink-aware validator checking structure, registries, aliases, guides, agent configs, UTF-8 integrity, and full checkpoint history (`-Full` / `--full`), backed by cross-platform GitHub Actions CI.
 
 ### Workspace Structure
 

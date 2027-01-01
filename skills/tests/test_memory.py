@@ -186,6 +186,241 @@ class MemoryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             memory.load(self.root, self.owner)
 
+    def test_historical_revision_corruption_detected(self):
+        self.save(done="Step 1")
+        self.save(revision=1, done="Step 2")
+        rev1_state = next(p for p in self.logs.rglob("000000000001/state.json"))
+        body = json.loads(rev1_state.read_bytes())
+        body["done"] = "Corrupted step 1"
+        rev1_state.write_text(json.dumps(body), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            memory.load(self.root, self.owner)
+        self.assertTrue(memory.verify_store(self.root))
+
+    def test_silent_rollback_detected_via_head_ledger(self):
+        self.save(done="Step 1")
+        self.save(revision=1, done="Step 2")
+        rev2_dir = next(p for p in self.logs.rglob("000000000002") if p.is_dir())
+        shutil.rmtree(rev2_dir)
+        with self.assertRaises(ValueError):
+            memory.load(self.root, self.owner)
+        self.assertTrue(memory.verify_store(self.root))
+
+    def test_m01_failure_before_publish_preserves_previous_revision(self):
+        self.save(done="Step 1")
+        with patch.object(memory, "_write_txn", side_effect=OSError("txn write failed")):
+            with self.assertRaises(OSError):
+                self.save(revision=1, done="Step 2")
+        self.assertEqual(memory.load(self.root, self.owner)["revision"], 1)
+        self.assertEqual(memory.verify_store(self.root), [])
+
+    def test_m02_m03_interrupted_head_update_recovers_without_silent_rollback(self):
+        self.save(done="Step 1")
+        # Simulate failure right after ready.rename(dest), during _write_head
+        with patch.object(memory, "_write_head", side_effect=OSError("head fsync failed")):
+            with self.assertRaisesRegex(OSError, "Revision 2 was published"):
+                self.save(revision=1, done="Step 2")
+
+        # Audit MUST report interrupted head update (not silently pass)
+        self.assertTrue(memory.verify_store(self.root))
+
+        # Saving rev 2 again before resume is blocked
+        with self.assertRaisesRegex(ValueError, "Interrupted checkpoint publish"):
+            self.save(revision=2, done="Step 3")
+
+        # resume (load) finalizes head recovery unambiguously
+        recovered = memory.load(self.root, self.owner)
+        self.assertEqual(recovered["revision"], 2)
+        self.assertTrue(recovered.get("recovered"))
+        self.assertEqual(memory.verify_store(self.root), [])
+
+        # Saving rev 3 after recovery works cleanly
+        meta3 = self.save(revision=2, done="Step 3")
+        self.assertEqual(meta3["revision"], 3)
+
+        # Deleting rev 3 afterwards is caught (no silent rollback)
+        rev3_dir = next(p for p in self.logs.rglob("000000000003") if p.is_dir())
+        shutil.rmtree(rev3_dir)
+        with self.assertRaises(ValueError):
+            memory.load(self.root, self.owner)
+
+    def test_m04_corrupted_head_of_owner_a_does_not_block_owner_b(self):
+        self.save(done="Owner A")
+        memory.save(self.root, self.other, {**self.data, "files": [], "done": "Owner B v1"})
+
+        # Corrupt Owner A's independent head file with truncated JSON
+        head_a = self.logs / "loomroute-v1/_heads" / f"{memory._key(self.owner)}.head"
+        head_a.write_text('{"key": "truncated', encoding="utf-8")
+
+        with self.assertRaises(ValueError):
+            memory.load(self.root, self.owner)
+
+        # Owner B remains fully readable and writable!
+        b_state = memory.load(self.root, self.other)
+        self.assertEqual(b_state["revision"], 1)
+        b_meta = memory.save(
+            self.root, self.other, {**self.data, "revision": 1, "files": [], "done": "Owner B v2"}
+        )
+        self.assertEqual(b_meta["revision"], 2)
+
+        # recent() surfaces B cleanly and flags A
+        rows = memory.recent(self.root)
+        healthy = [r for r in rows if "error" not in r]
+        broken = [r for r in rows if "error" in r]
+        self.assertEqual([r["owner"] for r in healthy], [self.other])
+        self.assertEqual(len(broken), 1)
+
+    def test_m06_concurrent_writers_for_different_owners_both_succeed(self):
+        barrier = threading.Barrier(2)
+
+        def write_owner(target_owner: str, files: list[str]):
+            barrier.wait(timeout=10)
+            return memory.save(
+                self.root,
+                target_owner,
+                {**self.data, "files": files, "done": f"Saved {target_owner}"},
+            )
+
+        with ThreadPoolExecutor(2) as pool:
+            f1 = pool.submit(write_owner, self.owner, ["index.html"])
+            f2 = pool.submit(write_owner, self.other, [])
+            self.assertEqual(f1.result()["revision"], 1)
+            self.assertEqual(f2.result()["revision"], 1)
+        self.assertEqual(memory.verify_store(self.root), [])
+
+    def test_m08_m09_missing_v2_head_and_broken_prev_sha_detected(self):
+        self.save(done="Step 1")
+        self.save(revision=1, done="Step 2")
+
+        # M08: Removing v2 per-owner head file must be detected
+        head_path = self.logs / "loomroute-v1/_heads" / f"{memory._key(self.owner)}.head"
+        saved_head = head_path.read_bytes()
+        head_path.unlink()
+        with self.assertRaises(ValueError):
+            memory.load(self.root, self.owner)
+        self.assertTrue(memory.verify_store(self.root))
+
+        # Restore head, then M09: nulling prev_sha256 on rev 2 must be detected
+        head_path.write_bytes(saved_head)
+        self.assertEqual(memory.verify_store(self.root), [])
+        rev2_sum = next(p for p in self.logs.rglob("000000000002/summary.json"))
+        sdata = json.loads(rev2_sum.read_bytes())
+        sdata["prev_sha256"] = None
+        rev2_sum.write_text(json.dumps(sdata), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            memory.load(self.root, self.owner)
+
+    def test_m10_deleted_owner_directory_reported_in_recent_and_verify_store(self):
+        self.save(done="Owner A")
+        memory.save(self.root, self.other, {**self.data, "files": [], "done": "Owner B"})
+
+        shutil.rmtree(self.logs / "loomroute-v1" / memory._key(self.owner))
+
+        rows = memory.recent(self.root)
+        healthy = [r for r in rows if "error" not in r]
+        broken = [r for r in rows if "error" in r]
+        self.assertEqual([r["owner"] for r in healthy], [self.other])
+        self.assertEqual(len(broken), 1)
+        self.assertEqual(broken[0]["owner"], self.owner)
+        self.assertTrue(memory.verify_store(self.root))
+
+    def test_m11_m12_legacy_v200_and_v201_migration_and_failure_retry(self):
+        # 1. Legacy v2.0.0 owner (no schema_version, no prev_sha256, no _heads/)
+        base = self.logs / "loomroute-v1"
+        k_old = memory._key(self.owner)
+        v1 = base / k_old / "000000000001"
+        v1.mkdir(parents=True)
+        st = {
+            "done": "Legacy 2.0.0",
+            "checked": "OK",
+            "next": "Continue",
+            "decisions": [],
+            "blockers": [],
+            "files": [],
+            "sha256": {},
+        }
+        st_sha = memory._write(v1 / "state.json", st)
+        memory._write(
+            v1 / "summary.json",
+            {
+                "owner": self.owner,
+                "agent": "Codex",
+                "revision": 1,
+                "updated": "2026-12-27T10:00:00+00:00",
+                "state_sha256": st_sha,
+            },
+        )
+        self.assertEqual(memory.load(self.root, self.owner)["done"], "Legacy 2.0.0")
+        meta2 = self.save(revision=1, files=[], done="Upgraded to 2.0.2")
+        self.assertEqual(meta2["revision"], 2)
+        self.assertEqual(memory.verify_store(self.root), [])
+
+        # 2. Legacy v2.0.1 owner with .heads.jsonl + interrupted migration retry (M12)
+        k_other = memory._key(self.other)
+        v1b = base / k_other / "000000000001"
+        v1b.mkdir(parents=True)
+        st_sha_b = memory._write(v1b / "state.json", st)
+        sum_sha_b = memory._write(
+            v1b / "summary.json",
+            {
+                "schema_version": 1,
+                "owner": self.other,
+                "agent": "Codex",
+                "revision": 1,
+                "updated": "2026-12-28T10:00:00+00:00",
+                "prev_sha256": None,
+                "state_sha256": st_sha_b,
+            },
+        )
+        legacy_ledger = base / ".heads.jsonl"
+        legacy_ledger.write_text(
+            json.dumps({"key": k_other, "revision": 1, "summary_sha256": sum_sha_b}) + "\n",
+            encoding="utf-8",
+        )
+
+        # Simulate failure during first migration attempt: legacy ledger MUST stay intact
+        with patch.object(memory, "_write_head", side_effect=OSError("disk hiccup")):
+            mig_fail = memory.migrate_store(self.root)
+        self.assertTrue(mig_fail["errors"])
+        self.assertFalse(mig_fail["legacy_removed"])
+        self.assertTrue(legacy_ledger.exists())
+
+        # Retry succeeds and is idempotent
+        mig_ok = memory.migrate_store(self.root)
+        self.assertEqual(mig_ok["errors"], [])
+        self.assertTrue(mig_ok["legacy_removed"])
+        self.assertFalse(legacy_ledger.exists())
+        self.assertEqual(memory.migrate_store(self.root)["errors"], [])
+        self.assertEqual(memory.load(self.root, self.other)["revision"], 1)
+
+    def test_m13_per_owner_head_remains_bounded_across_many_revisions(self):
+        for rev in range(12):
+            self.save(revision=rev, done=f"Step {rev + 1}")
+        head = self.logs / "loomroute-v1/_heads" / f"{memory._key(self.owner)}.head"
+        self.assertLess(head.stat().st_size, 512)
+        self.assertEqual(memory.verify_store(self.root), [])
+
+    def test_recent_isolates_corrupted_owner_folder(self):
+        self.save(done="Healthy project")
+        memory.save(self.root, self.other, {**self.data, "files": [], "done": "To corrupt"})
+        other_key = memory._key(self.other)
+        bad_summary = self.logs / "loomroute-v1" / other_key / "000000000001" / "summary.json"
+        bad_summary.write_text("{corrupt", encoding="utf-8")
+        rows = memory.recent(self.root)
+        self.assertEqual(len(rows), 2)
+        healthy = [r for r in rows if "error" not in r]
+        broken = [r for r in rows if "error" in r]
+        self.assertEqual(len(healthy), 1)
+        self.assertEqual(healthy[0]["owner"], self.owner)
+        self.assertEqual(len(broken), 1)
+
+    def test_secret_filter_avoids_plain_english_token_false_positive(self):
+        meta = self.save(done="Token: refreshed successfully")
+        self.assertEqual(meta["revision"], 1)
+        for real_secret in ("token=abc123", "access_token: ghp_1234567890abcdef"):
+            with self.subTest(real_secret=real_secret), self.assertRaises(ValueError):
+                self.save(revision=1, done=real_secret)
+
     def test_staging_cleaned_and_windows_acl_inherited(self):
         self.save()
         self.assertEqual(list(self.logs.rglob(".tmp-*")), [])

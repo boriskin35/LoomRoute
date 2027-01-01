@@ -1,5 +1,6 @@
 """Universal LoomRoute workspace validator. Zero hardcoded user projects."""
 
+import os
 from pathlib import Path
 import re
 import sys
@@ -26,6 +27,7 @@ REQUIRED_CORE_FILES = (
     "skills/loomroute.py",
     "skills/loomroute_memory.py",
     "skills/loomroute_lint.py",
+    "skills/loomroute_safecopy.py",
     "skills/agents.json",
     "skills/start.ps1",
     "skills/start.sh",
@@ -44,23 +46,96 @@ REQUIRED_CORE_FILES = (
 )
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
+
+
+def _read_text_safe(root: Path, rel: str, problems: list[str]) -> str | None:
+    """Safely read a workspace-local UTF-8 text file; record a diagnostic error instead of raising."""
+    try:
+        p = local(root, rel)
+    except (OSError, ValueError) as exc:
+        problems.append(str(exc))
+        return None
+    if _is_link_or_junction(p):
+        problems.append(f"Path redirection (symlink/junction) is not allowed: {rel}")
+        return None
+    if not p.is_file():
+        return None
+    try:
+        raw = p.read_bytes()
+    except OSError as exc:
+        problems.append(f"Unreadable file {rel}: {exc}")
+        return None
+    if raw.startswith(b"\xef\xbb\xbf"):
+        problems.append(f"UTF-8 BOM found in {rel}")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        problems.append(f"Invalid UTF-8 in {rel}: {exc}")
+        return None
+
+
+def _safe_walk_markdown(root: Path, problems: list[str]) -> list[Path]:
+    """Walk workspace without following symlinks or junctions; report any link found."""
+    md_files: list[Path] = []
+    skip_dirs = {".git", "node_modules", "__pycache__"}
+
+    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+        current = Path(dirpath)
+        kept_dirs: list[str] = []
+        for d in sorted(dirnames):
+            if d in skip_dirs:
+                continue
+            full = current / d
+            rel = full.relative_to(root).as_posix()
+            if _is_link_or_junction(full):
+                problems.append(f"Path redirection (symlink/junction) is not allowed: {rel}")
+                continue
+            kept_dirs.append(d)
+        dirnames[:] = kept_dirs
+
+        for f in sorted(filenames):
+            full = current / f
+            rel = full.relative_to(root).as_posix()
+            if _is_link_or_junction(full):
+                problems.append(f"Path redirection (symlink/junction) is not allowed: {rel}")
+                continue
+            if f.endswith(".md"):
+                try:
+                    local(root, rel)
+                    md_files.append(full)
+                except (OSError, ValueError) as exc:
+                    problems.append(str(exc))
+
+    return md_files
+
+
 def audit(root: Path) -> list[str]:
     problems: list[str] = []
 
     # 1. Root cleanliness
-    for item in root.iterdir():
+    try:
+        root_items = list(root.iterdir())
+    except OSError as exc:
+        return [f"Unable to list workspace root: {exc}"]
+
+    for item in root_items:
+        if _is_link_or_junction(item):
+            problems.append(f"Path redirection (symlink/junction) is not allowed: {item.name}")
+            continue
         if item.is_file() and item.name not in ALLOWED_ROOT_FILES:
             problems.append(f"Unexpected file in root: {item.name}")
 
-    # 2. Load catalog & agent profiles
+    # 2. Load catalog & agent profiles (catch encoding/parse/IO failures cleanly)
     try:
         catalog = Catalog(root)
-    except (OSError, ValueError, TypeError) as exc:
-        return problems + [str(exc)]
+    except (OSError, UnicodeDecodeError, ValueError, TypeError) as exc:
+        return list(dict.fromkeys(problems + [str(exc)]))
 
     try:
         load_agents(root)
-    except (OSError, ValueError, TypeError) as exc:
+    except (OSError, UnicodeDecodeError, ValueError, TypeError) as exc:
         problems.append(f"Invalid agent configuration: {exc}")
 
     def require(name: str, folder: bool = False) -> Path | None:
@@ -78,7 +153,15 @@ def audit(root: Path) -> list[str]:
         base = require(rel, folder=True)
         if not base:
             return
-        for sub in base.iterdir():
+        try:
+            entries = list(base.iterdir())
+        except OSError as exc:
+            problems.append(f"Unable to list {rel}: {exc}")
+            return
+        for sub in entries:
+            if _is_link_or_junction(sub):
+                problems.append(f"Path redirection (symlink/junction) is not allowed: {rel}/{sub.name}")
+                continue
             if not sub.is_dir() or sub.name.startswith(".") or sub.name in ignore:
                 continue
             child = f"{rel}/{sub.name}"
@@ -86,7 +169,9 @@ def audit(root: Path) -> list[str]:
                 problems.append(f"Unregistered folder: {child}")
 
     # 3. Root directories must be either system folders or registered environments
-    for p in root.iterdir():
+    for p in root_items:
+        if _is_link_or_junction(p):
+            continue
         if p.is_dir() and not p.name.startswith(".") and p.name not in (SYSTEM_DIRS | set(catalog.env)):
             problems.append(f"Unregistered root environment folder: {p.name}")
 
@@ -95,26 +180,27 @@ def audit(root: Path) -> list[str]:
         require(name)
 
     # 5. Root CLAUDE.md constraints
-    root_claude = root / "CLAUDE.md"
-    if root_claude.is_file():
-        lines = root_claude.read_text(encoding="utf-8").splitlines()
-        raw = "\n".join(lines)
+    raw_root_claude = _read_text_safe(root, "CLAUDE.md", problems)
+    if raw_root_claude is not None:
+        lines = raw_root_claude.splitlines()
         if len(lines) > 70:
             problems.append(f"Root CLAUDE.md exceeds 70 lines ({len(lines)})")
         for sec in ("## Role", "## Guardrails"):
-            if sec not in raw:
+            if sec not in raw_root_claude:
                 problems.append(f"Root CLAUDE.md missing section '{sec}'")
 
     # 6. Environments
     for env in catalog.env:
         for file_name in ("AGENTS.md", "CLAUDE.md", "registry.md"):
-            p = require(f"{env}/{file_name}")
+            rel_path = f"{env}/{file_name}"
+            p = require(rel_path)
             if p and file_name != "registry.md":
-                text = p.read_text(encoding="utf-8")
-                if len(text.splitlines()) > 70:
-                    problems.append(f"{env}/{file_name} exceeds 70 lines")
-                if "../AGENTS.md" not in text or "registry.md" not in text:
-                    problems.append(f"Missing root/registry pointer in {env}/{file_name}")
+                text = _read_text_safe(root, rel_path, problems)
+                if text is not None:
+                    if len(text.splitlines()) > 70:
+                        problems.append(f"{rel_path} exceeds 70 lines")
+                    if "../AGENTS.md" not in text or "registry.md" not in text:
+                        problems.append(f"Missing root/registry pointer in {rel_path}")
         check_unregistered_children(env, ignore=("skills",))
 
     # 7. Registered entries
@@ -144,25 +230,18 @@ def audit(root: Path) -> list[str]:
             problems.append(str(exc))
 
     for word, targets in catalog.choices.items():
-        if set(catalog.route(word, root).get("choices", [])) != set(targets):
-            problems.append(f"Disambiguation mismatch for '{word}'")
-
-    # 9. Markdown checks: relative links, no BOM, no obsolete XML compliance tags
-    md_files = [
-        p
-        for p in root.rglob("*.md")
-        if ".git" not in p.parts and "node_modules" not in p.parts
-    ]
-    for md in md_files:
-        raw_bytes = md.read_bytes()
-        if raw_bytes.startswith(b"\xef\xbb\xbf"):
-            problems.append(f"UTF-8 BOM found in {md.relative_to(root).as_posix()}")
         try:
-            text = raw_bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            problems.append(f"Non-UTF-8 file: {md.relative_to(root).as_posix()}")
-            continue
+            if set(catalog.route(word, root).get("choices", [])) != set(targets):
+                problems.append(f"Disambiguation mismatch for '{word}'")
+        except (OSError, ValueError) as exc:
+            problems.append(str(exc))
+
+    # 9. Safe Markdown traversal: UTF-8, no BOM, no obsolete XML compliance tags, no symlinks
+    for md in _safe_walk_markdown(root, problems):
         rel = md.relative_to(root).as_posix()
+        text = _read_text_safe(root, rel, problems)
+        if text is None:
+            continue
         if "/skills/" in f"/{rel}":
             if re.search(r"(?m)^\s*<(?:skills_loaded|compliance)>", text):
                 problems.append(f"Obsolete XML compliance tag in {rel}")
@@ -175,20 +254,25 @@ def audit(root: Path) -> list[str]:
         "skills/method-karpati.md",
         "skills/eotod.md",
     ):
-        p = require(name)
-        if p:
-            content = p.read_text(encoding="utf-8")
+        if require(name) is None:
+            continue
+        content = _read_text_safe(root, name, problems)
+        if content is not None:
             for link in re.findall(r"\./([\w./-]+\.(?:md|ps1|sh|json))\b", content):
                 require(link)
 
     # 10. Verify template path consistency
-    checks_tpl = root / "templates/checks.template.md"
-    if checks_tpl.is_file() and "использование только абсолютных путей" in checks_tpl.read_text(encoding="utf-8"):
+    checks_text = _read_text_safe(root, "templates/checks.template.md", problems)
+    if checks_text is not None and "использование только абсолютных путей" in checks_text:
         problems.append("templates/checks.template.md still demands absolute paths")
 
-    # 11. Handoff memory integrity (verify both summary.json and state.json)
+    # 11. Full handoff memory integrity (all revisions + independent per-owner heads + pending txns)
+    problems.extend(loomroute_memory.verify_store(root))
     try:
         for meta in loomroute_memory.recent(root):
+            if "error" in meta:
+                problems.append(meta["error"])
+                continue
             owner = catalog.owner(meta["owner"])
             loomroute_memory.load(root, owner)
     except (OSError, ValueError) as exc:

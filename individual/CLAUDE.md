@@ -19,8 +19,8 @@ For brainstorming or reflection: generate draft options, evaluate clarity and co
 `./individual/inbox/` -> `./individual/notes/` -> `./individual/projects/` -> `./individual/archive/`
 
 ## Session Memory (MEMORY.md)
-Maintain durable environment notes in `./individual/MEMORY.md`:
-- Read `MEMORY.md` when working on personal knowledge tasks.
+Maintain durable personal environment notes in `./individual/MEMORY.md` (copy from `MEMORY.example.md`; `MEMORY.md` is gitignored by default so personal notes stay local):
+- Read `MEMORY.md` when present during personal knowledge tasks.
 - Update it when recording durable preferences, rules, or decisions.
 - Never store sensitive data (API keys, passwords) in `MEMORY.md` or handoff logs.
 

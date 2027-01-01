@@ -1,24 +1,23 @@
-# Skill: Pre-flight Guard: Checklist Before Dangerous Operations
+# Skill: Pre-flight Guard — Checklist Before Destructive Operations
 
 ## Purpose
-Verify preconditions before executing any destructive or critical operation (moving, deleting, deploying, clearing, hard resetting).
+Verify safety preconditions before any destructive or irreversible operation (deleting, moving, archiving originals, deploying, clearing folders, or hard Git resets).
 
-## Critical Operations
+## Operations Requiring Pre-flight
 | Operation Type | Requires Pre-flight |
 |---|---|
-| Read, Write, Copy (`cp`) | No |
-| Delete/Move (`rm`, `rmdir`, `mv` simulation) | Yes |
-| Deploy (`surge`, `vercel --prod`) | Yes |
-| Git hard reset / clean (`git reset --hard`, `git clean`) | Yes |
-| Third-party build scripts | Yes |
+| Read-only inspection, search, `SAFE_COPY` `copy` into a new folder | No |
+| Delete, `SAFE_COPY` `move`, archive removal | Yes |
+| Deploy (`surge`, `vercel --prod`) or external publish | Yes |
+| Git destructive commands (`git reset --hard`, `git clean`, `git push --force`) | Yes |
+| Third-party build/install scripts | Yes |
 
 ## Mandatory Checklist
-- [ ] **Backup Exists?**: If the directory is not a Git repository, make a copy to `./.backups/<date>/`.
-- [ ] **Paths Exist?**: Verify that `source` and `destination` exist on the filesystem.
-- [ ] **Isolation Maintained?**: Confirm the operation is fully contained within the active environment folder and does not touch other environments.
-- [ ] **User Confirmed?**: Display exactly what actions will be executed and get explicit user approval.
-- [ ] **No Trash Files?**: Confirm that temporary files, `node_modules/`, and system reserved names (like `nul`) are excluded.
+- [ ] **Verified Backup Exists:** Create and verify a complete backup copy before deleting or overwriting data. Store backups **outside any published Git repository** when possible, or inside the gitignored local folder `./archive/_backups/<YYYY-MM-DD>/` with appropriate local OS permissions. **Git alone is NOT a sufficient backup** because untracked, ignored (`.env`, local notes), and uncommitted files are not protected by Git. Remember that `.gitignore` alone does not untrack already-committed files or protect against manual `git add -f`.
+- [ ] **Exact Paths Verified:** Confirm `source` and `destination` exist (or do not collide) and contain no symlinks, junctions, or Windows reserved names.
+- [ ] **Scope & Authorized Destinations:** Confirm the operation stays within the active owner's scope. The only explicitly authorized global destinations outside the active project folder are `./archive/_backups/` (for pre-flight backups) and `./archive/` (for completed work packets under `./skills/archive-task.md`) — never write into sibling projects.
+- [ ] **Secrets & Exclusions Checked:** Never log secret file contents. Confirm excluded files (`.git/`, `.env*`) are preserved in the verified backup before any `move` deletes the source.
+- [ ] **Explicit User Approval:** Show the exact files/folders to be modified or deleted and wait for direct confirmation from the user.
 
 ## Failure Protocol
-If any checklist item is not satisfied, stop immediately. Report the failed item to the user and do not proceed.
-
+If any checklist item is not satisfied or the backup cannot be verified complete, stop immediately, report which check failed, and do not delete or overwrite any files.

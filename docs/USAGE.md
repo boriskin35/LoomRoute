@@ -141,7 +141,7 @@ python -B -X utf8 skills/loomroute.py route "update myapp layout"
 - `status: "selected"` — returns `owner`, `target`, and the exact `read` chain.
 - `status: "clarify"` — multiple candidates matched; the agent must ask you before editing anything.
 
-Quick notes always route to `individual/inbox` with an automatic project reference:
+Quick notes route directly to `individual/inbox` with automatic project references when run from the LoomRoute root (or inside `individual/`). When triggered from another environment such as `work/`, the router preserves `in_scope()` and returns `clarify` with the linked project reference so you can confirm switching to `individual/inbox`:
 
 ```powershell
 python -B -X utf8 skills/loomroute.py route "note idea for myapp"
@@ -195,18 +195,35 @@ powershell.exe -NoProfile -File .\skills\lint.ps1 -Full
 ```
 
 ```bash
-# macOS / Linux
-./skills/lint.sh
-./skills/lint.sh --full
+# macOS / Linux (use `bash` directly if ZIP extraction stripped execute bits)
+bash ./skills/lint.sh
+bash ./skills/lint.sh --full
 ```
 
 ---
 
-## 7. Upgrading from LoomRoute v1.1.0
+## 7. Upgrading Safely (from v1.1.0 / v2.0.0 / v2.0.1 to v2.0.2)
 
+### Privacy Check When Upgrading from v2.0.0
+In v2.0.2, personal Second Brain files (`individual/MEMORY.md`, `individual/01_Core_Context/*.md` except `_README.md` and `*.example.md`, `individual/inbox/`, `individual/notes/`, `individual/logs/Daily_Insights/`, `individual/logs/Active_Projects/`, and `/archive/*`) are ignored by `.gitignore`, and starter templates are named `*.example.md`.
+
+**Important:** `.gitignore` does not untrack files that Git was already tracking:
+1. Back up your personal files outside the repository first.
+2. Check which personal files are currently tracked by Git:
+   ```bash
+   git ls-files individual/ archive/
+   ```
+3. After reviewing the list, stop tracking personal files **without deleting them locally** using `git rm --cached <path>` (only for files you want to keep private).
+4. If sensitive data was ever pushed to a public remote repository earlier, rotate any exposed credentials and evaluate Git history cleanup separately — never rewrite history automatically without a verified backup.
+
+### Memory Migration (v2.0.0 / v2.0.1 -> v2.0.2)
+- Existing v2.0.0 checkpoints remain readable and automatically chain into v2.0.2 on the next `checkpoint`.
+- Existing v2.0.1 `.heads.jsonl` entries migrate safely and idempotently into per-owner `_heads/<key>.head` files.
+
+### Upgrading from v1.1.0
 1. Back up your workspace or commit your current Git state first.
-2. Add the new files: root `AGENTS.md`, per-environment `AGENTS.md`, `skills/loomroute*.py`, `skills/memory.md`, `skills/agents.json`, `skills/agents.local.json.example`, `skills/start.*`, updated `skills/lint.*`, `skills/tests/`, and the updated `.gitignore` (excluding `skills/agents.local.json`, `individual/logs/Active_Projects/loomroute-v1/`, and `__pycache__/`).
+2. Add the new files: root `AGENTS.md`, per-environment `AGENTS.md`, `skills/loomroute*.py`, `skills/memory.md`, `skills/agents.json`, `skills/agents.local.json.example`, `skills/start.*`, updated `skills/lint.*`, `skills/tests/`, and the updated `.gitignore`.
 3. Update root `CLAUDE.md` (pointing to `AGENTS.md`) and every environment's `CLAUDE.md` so each references `../AGENTS.md` and its local `registry.md` (required by the validator).
 4. Convert each environment's `registry.md` to the unified 6-column table (`Path | Name | Type | Aliases | Guides | Status`) and root `registry.md` to the 3-column table (`Environment | Purpose | Triggers`).
 5. Remove obsolete `<skills_loaded>` and `<compliance>` XML blocks from custom skills.
-6. Run `lint.ps1 -Full` (or `lint.sh --full`) and fix any reported path or alias mismatches.
+6. Run `lint.ps1 -Full` (or `bash ./skills/lint.sh --full`) and fix any reported path or alias mismatches.
