@@ -221,7 +221,7 @@ In v2.0.2, personal Second Brain files (`individual/MEMORY.md`, `individual/01_C
 - Existing v2.0.1 `.heads.jsonl` entries migrate safely and idempotently into per-owner `_heads/<key>.head` files.
 
 ### Upgrading from v1.1.0
-1. Back up your workspace or commit your current Git state first.
+1. Create a full independent backup of your workspace outside the repository (Git commits do **not** save untracked or ignored files such as `.env`, local notes, or logs).
 2. Add the new files: root `AGENTS.md`, per-environment `AGENTS.md`, `skills/loomroute*.py`, `skills/memory.md`, `skills/agents.json`, `skills/agents.local.json.example`, `skills/start.*`, updated `skills/lint.*`, `skills/tests/`, and the updated `.gitignore`.
 3. Update root `CLAUDE.md` (pointing to `AGENTS.md`) and every environment's `CLAUDE.md` so each references `../AGENTS.md` and its local `registry.md` (required by the validator).
 4. Convert each environment's `registry.md` to the unified 6-column table (`Path | Name | Type | Aliases | Guides | Status`) and root `registry.md` to the 3-column table (`Environment | Purpose | Triggers`).
