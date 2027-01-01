@@ -35,14 +35,25 @@ Use the exact `revision` returned by `resume`. Fields `agent`, `done`, `checked`
 
 If the revision is stale, run `resume` again and reconcile your summary with the newer entry instead of blindly bumping the number.
 
-## Storage, Transaction Protocol & Limits (v2.0.2)
+## Storage, Transaction Protocol & Limits (v2.0.3)
 
 Checkpoints are stored locally in `individual/logs/Active_Projects/loomroute-v1/` (gitignored):
 
-- `<sha256(owner)>/<12-digit-revision>/` — append-only immutable folders containing `summary.json` (`schema_version: 2`, `prev_sha256` hash chain, `state_sha256`) and `state.json`.
-- `_heads/<sha256(owner)>.head` — bounded (~220-byte) per-owner head pointer updated atomically via temp file + `fsync` + `os.replace()`. Stored outside `<sha256(owner)>/` so deleting an owner's revision folder or rolling back its latest revision is detected by `resume`, `recent`, and `lint`.
-- `_heads/<sha256(owner)>.txn` — temporary write-ahead intent file present only during `save()` to make interrupted publications unambiguously recoverable.
-- `_heads/<sha256(owner)>.lock` — per-owner exclusive lock file (with stale-lock recovery) so concurrent writers for the same owner serialize cleanly without blocking other owners.
+- `<owner_key>/<12-digit-revision>/` — append-only immutable folders containing `summary.json` (`schema_version: 2`, `prev_sha256` hash chain, `state_sha256`) and `state.json`. The canonical `owner_key` is `sha256(owner_with_posix_slashes)` so keys match identically across Windows, macOS, and Linux (pre-v2.0.3 Windows backslash keys remain readable as a fallback).
+- `_heads/<owner_key>.head` — bounded (~220-byte) per-owner head pointer updated atomically via temp file + `fsync` + `os.replace()`. Stored outside `<owner_key>/` so deleting an owner's revision folder or rolling back its latest revision is detected by `resume`, `recent`, and `lint`.
+- `_heads/<owner_key>.txn` — temporary write-ahead intent file present only during `save()` to make interrupted publications (including interrupted `.txn` cleanup or v2.0.0 upgrades) unambiguously recoverable via `resume`.
+- `_heads/<owner_key>.lock` — per-owner OS kernel lock (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows) paired with an in-process thread lock. Locks are never stolen by wall-clock age and are released automatically by the OS if a process crashes.
+
+### Read-Only Preview vs Recovery
+- `lint` and `launch` (`--print` / `--check`) inspect handoff history strictly in read-only mode (`recover=False`) and never create `.head` files or clear `.txn` markers.
+- `resume` (`load(..., recover=True)`) finalizes confirmed interrupted transactions under lock and reports `"recovered": true`.
+
+### Renaming or Retiring a Project Folder
+Because handoff keys are derived from the registered owner path, renaming `work/A` to `work/B` starts `work/B` at `revision: 0` (LoomRoute never guesses history across different names). Before renaming or retiring a project:
+1. Back up `individual/logs/Active_Projects/loomroute-v1/` outside the workspace.
+2. Run `resume "work/A"` to read the last summary you want to carry over.
+3. Rename the folder and update `work/registry.md`.
+4. Start `work/B` with a fresh `checkpoint` (`revision: 0`) referencing the prior summary, and move or archive the retired `work/A` checkpoint folder/head if `lint` flags `Unknown owner: work/A`.
 
 ### Durability, Migration & Known Limits
 - **Failure isolation:** Corruption or an interrupted write for Owner A affects only Owner A; other owners remain readable and writable.

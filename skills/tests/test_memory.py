@@ -400,6 +400,366 @@ class MemoryTest(unittest.TestCase):
         self.assertLess(head.stat().st_size, 512)
         self.assertEqual(memory.verify_store(self.root), [])
 
+    def test_k05_failed_txn_cleanup_after_head_update_recovers_cleanly(self):
+        self.save(done="Step 1")
+        with patch.object(memory, "_remove_txn", side_effect=OSError("txn locked")):
+            with self.assertRaisesRegex(OSError, "removing the transaction marker failed"):
+                self.save(revision=1, done="Step 2")
+
+        # Audit flags leftover confirmed .txn; saving again before resume is blocked
+        self.assertTrue(memory.verify_store(self.root))
+        with self.assertRaisesRegex(ValueError, "Interrupted checkpoint publish"):
+            self.save(revision=2, done="Step 3")
+
+        # Other owner remains completely unaffected
+        self.assertEqual(
+            memory.save(self.root, self.other, {**self.data, "files": [], "done": "Other OK"})["revision"],
+            1,
+        )
+
+        # resume clears the confirmed .txn cleanly; second resume returns same state; next save makes rev 3
+        rec1 = memory.load(self.root, self.owner)
+        self.assertEqual(rec1["revision"], 2)
+        self.assertTrue(rec1.get("recovered"))
+        rec2 = memory.load(self.root, self.owner)
+        self.assertEqual(rec2["revision"], 2)
+        self.assertNotIn("recovered", rec2)
+        self.assertEqual(memory.verify_store(self.root), [])
+        self.assertEqual(self.save(revision=2, done="Step 3")["revision"], 3)
+
+    def test_k06_interrupted_upgrade_from_v200_recovers_cleanly(self):
+        # Build a genuine legacy v2.0.0 revision 1 (no schema_version, no .head)
+        base = self.logs / "loomroute-v1"
+        k = memory._key(self.owner)
+        v1 = base / k / "000000000001"
+        v1.mkdir(parents=True)
+        st = {
+            "done": "Legacy 2.0.0",
+            "checked": "OK",
+            "next": "Next",
+            "decisions": [],
+            "blockers": [],
+            "files": [],
+            "sha256": {},
+        }
+        st_sha = memory._write(v1 / "state.json", st)
+        memory._write(
+            v1 / "summary.json",
+            {
+                "owner": self.owner,
+                "agent": "Codex",
+                "revision": 1,
+                "updated": "2026-12-27T10:00:00+00:00",
+                "state_sha256": st_sha,
+            },
+        )
+
+        # Fail on the 2nd _write_head call (updating to rev 2 after pinning rev 1 & renaming rev 2)
+        real_write_head = memory._write_head
+        calls = {"n": 0}
+
+        def fail_second_head(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError("head update failed on rev 2")
+            return real_write_head(*args, **kwargs)
+
+        with patch.object(memory, "_write_head", side_effect=fail_second_head):
+            with self.assertRaisesRegex(OSError, "Revision 2 was published"):
+                self.save(revision=1, files=[], done="First 2.0.3 save")
+
+        rec = memory.load(self.root, self.owner)
+        self.assertEqual(rec["revision"], 2)
+        self.assertTrue(rec.get("recovered"))
+        self.assertEqual(memory.verify_store(self.root), [])
+        self.assertEqual(self.save(revision=2, files=[], done="Rev 3")["revision"], 3)
+
+        # Also test direct recovery if an older interrupted 2.0.0->2.0.2 left NO .head at all (only .txn)
+        k2 = memory._key(self.other)
+        v1b = base / k2 / "000000000001"
+        v1b.mkdir(parents=True)
+        st_sha_b = memory._write(v1b / "state.json", st)
+        sum1_sha = memory._write(
+            v1b / "summary.json",
+            {
+                "owner": self.other,
+                "agent": "Codex",
+                "revision": 1,
+                "updated": "2026-12-27T10:00:00+00:00",
+                "state_sha256": st_sha_b,
+            },
+        )
+        v2b = base / k2 / "000000000002"
+        v2b.mkdir(parents=True)
+        st2_sha = memory._write(v2b / "state.json", {**st, "done": "Rev 2 without head"})
+        sum2_sha = memory._write(
+            v2b / "summary.json",
+            {
+                "schema_version": 2,
+                "owner": self.other,
+                "agent": "Codex",
+                "revision": 2,
+                "updated": "2027-01-01T10:00:00+00:00",
+                "prev_sha256": sum1_sha,
+                "state_sha256": st2_sha,
+            },
+        )
+        memory._write_txn(base, self.other, k2, 2, sum2_sha)
+        rec_b = memory.load(self.root, self.other)
+        self.assertEqual(rec_b["revision"], 2)
+        self.assertTrue(rec_b.get("recovered"))
+        self.assertEqual(memory.verify_store(self.root), [])
+
+    def test_k07_os_lock_not_stolen_on_clock_shift_and_released_on_process_exit(self):
+        base = self.logs / "loomroute-v1"
+        base.mkdir(parents=True, exist_ok=True)
+        key = memory._key(self.owner)
+        skills_dir = str(Path(__file__).resolve().parents[1])
+        ready_flag = self.root / "lock-held.flag"
+
+        holder_code = (
+            "import pathlib, sys, time\n"
+            f"sys.path.insert(0, {skills_dir!r})\n"
+            "import loomroute_memory as m\n"
+            f"base = pathlib.Path({str(base)!r})\n"
+            f"flag = pathlib.Path({str(ready_flag)!r})\n"
+            f"with m._owner_lock(base, {key!r}, shared=False, create=True):\n"
+            "    flag.write_text('held', encoding='utf-8')\n"
+            "    time.sleep(15)\n"
+        )
+        proc = subprocess.Popen(
+            [sys.executable, "-B", "-X", "utf8", "-c", holder_code],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            # Wait until child holds the OS lock
+            for _ in range(100):
+                if ready_flag.exists():
+                    break
+                import time
+
+                time.sleep(0.05)
+            self.assertTrue(ready_flag.exists(), "Child process did not acquire lock in time")
+
+            # Shift wall clock by +120s: second writer MUST still be blocked (never steal live lock)
+            import time
+
+            real_time = time.time
+            with (
+                patch.object(time, "time", side_effect=lambda: real_time() + 120.0),
+                patch.object(memory, "_LOCK_TIMEOUT_SEC", 0.2),
+            ):
+                with self.assertRaises(TimeoutError):
+                    with memory._owner_lock(base, key, shared=False, create=True):
+                        pass
+        finally:
+            proc.terminate()
+            try:
+                proc.communicate(timeout=10)
+            except OSError:
+                pass
+
+        # Immediately after holder exits/terminates, OS releases lock and parent acquires it cleanly
+        with memory._owner_lock(base, key, shared=False, create=True) as locked:
+            self.assertTrue(locked)
+
+    def test_z09_stress_concurrent_readers_and_writer_zero_false_alarms(self):
+        self.save(done="Init")
+        stop = threading.Event()
+        errors: list[BaseException] = []
+        reads = {"count": 0}
+        reads_lock = threading.Lock()
+
+        def reader():
+            while not stop.is_set():
+                try:
+                    st = memory.load(self.root, self.owner, recover=False)
+                    self.assertGreaterEqual(st["revision"], 1)
+                    with reads_lock:
+                        reads["count"] += 1
+                except BaseException as exc:
+                    errors.append(exc)
+                    return
+
+        threads = [threading.Thread(target=reader) for _ in range(3)]
+        for t in threads:
+            t.start()
+        try:
+            for rev in range(1, 20):
+                self.save(revision=rev, done=f"Stress rev {rev + 1}")
+        finally:
+            stop.set()
+            for t in threads:
+                t.join(timeout=10)
+
+        self.assertEqual(errors, [], f"Unexpected reader errors during concurrent writes: {errors}")
+        self.assertGreater(reads["count"], 10)
+        self.assertEqual(memory.load(self.root, self.owner)["revision"], 20)
+        self.assertEqual(memory.verify_store(self.root), [])
+
+    def test_z10_readonly_inspection_never_mutates_store_bytes(self):
+        base = self.logs / "loomroute-v1"
+
+        def snap():
+            return {
+                p.relative_to(base).as_posix(): p.read_bytes()
+                for p in sorted(base.rglob("*"))
+                if p.is_file()
+            }
+
+        # Case A: Interrupted .txn on disk -> verify_store / recent / load(recover=False) must NOT mutate disk
+        self.save(done="Step 1")
+        with patch.object(memory, "_write_head", side_effect=OSError("fail head")):
+            with self.assertRaises(OSError):
+                self.save(revision=1, done="Step 2")
+
+        before = snap()
+        self.assertTrue(memory.verify_store(self.root))
+        memory.recent(self.root)
+        with self.assertRaises(ValueError):
+            memory.load(self.root, self.owner, recover=False)
+        self.assertEqual(snap(), before)
+
+        # Case B: Legacy v2.0.1 store with .heads.jsonl and NO _heads/ -> read-only load/verify creates ZERO files
+        shutil.rmtree(base)
+        k = memory._key(self.owner)
+        v1 = base / k / "000000000001"
+        v1.mkdir(parents=True)
+        st = {
+            "done": "Legacy 2.0.1",
+            "checked": "OK",
+            "next": "Next",
+            "decisions": [],
+            "blockers": [],
+            "files": [],
+            "sha256": {},
+        }
+        st_sha = memory._write(v1 / "state.json", st)
+        sum_sha = memory._write(
+            v1 / "summary.json",
+            {
+                "schema_version": 1,
+                "owner": self.owner,
+                "agent": "Codex",
+                "revision": 1,
+                "updated": "2026-12-28T10:00:00+00:00",
+                "prev_sha256": None,
+                "state_sha256": st_sha,
+            },
+        )
+        (base / ".heads.jsonl").write_text(
+            json.dumps({"key": k, "revision": 1, "summary_sha256": sum_sha}) + "\n",
+            encoding="utf-8",
+        )
+        before_legacy = snap()
+        self.assertEqual(memory.verify_store(self.root), [])
+        self.assertEqual(memory.load(self.root, self.owner, recover=False)["revision"], 1)
+        memory.recent(self.root)
+        self.assertEqual(snap(), before_legacy)
+        self.assertFalse((base / "_heads").exists())
+
+    def test_z11_mismatched_owner_in_head_detected(self):
+        self.save(done="Step 1")
+        head_path = self.logs / "loomroute-v1/_heads" / f"{memory._key(self.owner)}.head"
+        data = json.loads(head_path.read_text(encoding="utf-8"))
+        data["owner"] = self.other  # Wrong owner inside this key's head
+        head_path.write_text(json.dumps(data), encoding="utf-8")
+
+        with self.assertRaises(ValueError):
+            memory.load(self.root, self.owner)
+        self.assertTrue(memory.verify_store(self.root))
+        rows = memory.recent(self.root)
+        self.assertTrue(any("error" in r for r in rows))
+
+    def test_z12_corrupted_lock_and_file_instead_of_heads_dir_handled_cleanly(self):
+        self.save(done="Step 1")
+        lock_path = self.logs / "loomroute-v1/_heads" / f"{memory._key(self.owner)}.lock"
+        # Arbitrary garbage in .lock never causes AttributeError / OverflowError
+        for junk in ("null", "[]", '{"pid": 99999999999999999999999999999999}'):
+            lock_path.write_text(junk, encoding="utf-8")
+            self.assertEqual(memory.load(self.root, self.owner)["revision"], 1)
+
+        # File where _heads directory should be -> clean diagnostic, no traceback
+        heads_dir = self.logs / "loomroute-v1/_heads"
+        shutil.rmtree(heads_dir)
+        heads_dir.write_text("not a directory", encoding="utf-8")
+        errs = memory.verify_store(self.root)
+        self.assertTrue(any("_heads" in e for e in errs))
+        rows = memory.recent(self.root)
+        self.assertTrue(any("error" in r for r in rows))
+
+    def test_z13_z14_migrate_missing_history_fails_and_legacy_errors_surface(self):
+        # Owner A is a healthy v2 owner
+        self.save(done="Owner A healthy")
+        base = self.logs / "loomroute-v1"
+        missing_key = memory._key(self.other)
+        # .heads.jsonl has a missing-directory entry for Owner B plus a truncated garbage line
+        (base / ".heads.jsonl").write_text(
+            json.dumps({"key": missing_key, "revision": 1, "summary_sha256": "a" * 64}) + "\n"
+            + '{"key": "truncated\n',
+            encoding="utf-8",
+        )
+
+        # Z13: migrate_store MUST NOT succeed or delete .heads.jsonl
+        mig = memory.migrate_store(self.root)
+        self.assertTrue(mig["errors"])
+        self.assertFalse(mig["legacy_removed"])
+        self.assertTrue((base / ".heads.jsonl").exists())
+
+        # Z14: Owner B (no independent .head) is blocked on load & save; Owner A stays usable with warning
+        with self.assertRaisesRegex(ValueError, "Legacy .heads.jsonl"):
+            memory.load(self.root, self.other)
+        with self.assertRaisesRegex(ValueError, "Legacy .heads.jsonl"):
+            memory.save(self.root, self.other, {**self.data, "files": []})
+
+        a_state = memory.load(self.root, self.owner)
+        self.assertEqual(a_state["revision"], 1)
+        self.assertTrue(a_state.get("warnings"))
+        self.assertEqual(self.save(revision=1, done="Owner A still saves")["revision"], 2)
+
+        rows = memory.recent(self.root)
+        self.assertTrue(any(r["owner"] == ".heads.jsonl" and "error" in r for r in rows))
+        self.assertTrue(any(r["owner"] == self.owner and "error" not in r for r in rows))
+
+    def test_z15_canonical_cross_platform_key_and_legacy_windows_key_fallback(self):
+        import hashlib
+
+        # Canonical key ALWAYS uses forward slashes on every OS
+        expected_posix_key = hashlib.sha256(b"work/demo-app").hexdigest()
+        self.assertEqual(memory._key("work/demo-app"), expected_posix_key)
+
+        # Legacy Windows backslash key (pre-v2.0.3) still opens cleanly as fallback
+        win_key = memory._legacy_win_key("work/demo-app")
+        self.assertNotEqual(win_key, expected_posix_key)
+        base = self.logs / "loomroute-v1"
+        v1 = base / win_key / "000000000001"
+        v1.mkdir(parents=True)
+        st = {
+            "done": "Old Windows key record",
+            "checked": "OK",
+            "next": "Continue",
+            "decisions": [],
+            "blockers": [],
+            "files": [],
+            "sha256": {},
+        }
+        st_sha = memory._write(v1 / "state.json", st)
+        memory._write(
+            v1 / "summary.json",
+            {
+                "owner": "work/demo-app",
+                "agent": "Codex",
+                "revision": 1,
+                "updated": "2026-12-27T10:00:00+00:00",
+                "state_sha256": st_sha,
+            },
+        )
+        loaded = memory.load(self.root, "work/demo-app")
+        self.assertEqual(loaded["revision"], 1)
+        self.assertEqual(loaded["done"], "Old Windows key record")
+        self.assertEqual(memory.verify_store(self.root), [])
+
     def test_recent_isolates_corrupted_owner_folder(self):
         self.save(done="Healthy project")
         memory.save(self.root, self.other, {**self.data, "files": [], "done": "To corrupt"})

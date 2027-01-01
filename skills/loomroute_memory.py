@@ -3,7 +3,7 @@
 Storage layout under individual/logs/Active_Projects/loomroute-v1/:
   _heads/<owner_key>.head  - per-owner bounded head pointer (atomic tmp + fsync + replace)
   _heads/<owner_key>.txn   - temporary write-ahead transaction marker during save()
-  _heads/<owner_key>.lock  - per-owner exclusive lock file during save()
+  _heads/<owner_key>.lock  - per-owner OS-locked file (fcntl.flock / msvcrt.locking)
   <owner_key>/<12-digit>/  - immutable append-only revisions (summary.json + state.json)
 """
 
@@ -17,8 +17,14 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import threading
 import time
 import uuid
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 
 _STORE = "individual/logs/Active_Projects/loomroute-v1"
@@ -26,7 +32,7 @@ _HEADS_DIR = "_heads"
 _LEGACY_HEADS = ".heads.jsonl"
 _SCHEMA_VERSION = 2
 _LOCK_TIMEOUT_SEC = 5.0
-_STALE_LOCK_SEC = 60.0
+_READ_RETRY_COUNT = 8
 _TEXT_FIELDS = ("agent", "done", "checked", "next")
 _CONFLICT = "Stale revision. Run resume, inspect the latest state, and pass the current revision number."
 _CORRUPT = "Corrupted LoomRoute checkpoint record. Inspect the handoff log before continuing."
@@ -44,6 +50,19 @@ _SECRET = re.compile(
     r"|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|AIza)[\w-]{12,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+"
     r"|\b(?:bot)?[0-9]{6,12}:[A-Za-z0-9_-]{30,})"
 )
+
+# Per-key in-process locks to complement OS kernel file locks across threads in one process
+_THREAD_LOCKS_GUARD = threading.Lock()
+_THREAD_LOCKS: dict[str, threading.RLock] = {}
+
+
+def _get_thread_lock(lock_id: str) -> threading.RLock:
+    with _THREAD_LOCKS_GUARD:
+        lock = _THREAD_LOCKS.get(lock_id)
+        if lock is None:
+            lock = threading.RLock()
+            _THREAD_LOCKS[lock_id] = lock
+        return lock
 
 
 def _fsync_dir(path: Path) -> None:
@@ -117,7 +136,43 @@ def _owner(root: Path, owner: str) -> str:
 
 
 def _key(owner: str) -> str:
-    return hashlib.sha256(os.path.normcase(owner).encode("utf-8")).hexdigest()
+    """Canonical cross-platform owner key (always POSIX slashes, preserving case)."""
+    canonical = owner.replace("\\", "/")
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _legacy_win_key(owner: str) -> str:
+    """Pre-v2.0.3 Windows key derived from ntpath.normcase (backslashes + lowercase)."""
+    win_norm = owner.replace("/", "\\").lower()
+    return hashlib.sha256(win_norm.encode("utf-8")).hexdigest()
+
+
+def _valid_keys(owner: str) -> set[str]:
+    return {_key(owner), _legacy_win_key(owner)}
+
+
+def _resolve_owner_key(base: Path, owner: str, legacy_heads: dict[str, dict] | None = None) -> str:
+    """Prefer canonical key; fall back to pre-v2.0.3 Windows key if only that history exists."""
+    canon = _key(owner)
+    legacy = _legacy_win_key(owner)
+    if canon == legacy:
+        return canon
+
+    def has_data(k: str) -> bool:
+        if (base / k).exists():
+            return True
+        hdir = base / _HEADS_DIR
+        if hdir.is_dir() and ((hdir / f"{k}.head").exists() or (hdir / f"{k}.txn").exists()):
+            return True
+        if legacy_heads and k in legacy_heads:
+            return True
+        return False
+
+    if has_data(canon):
+        return canon
+    if has_data(legacy):
+        return legacy
+    return canon
 
 
 def _digest(project: Path, relative: str) -> str:
@@ -211,7 +266,7 @@ def _atomic_write_meta(target: Path, payload: dict) -> None:
 
 def _heads_dir(base: Path, create: bool = False) -> Path | None:
     path = base / _HEADS_DIR
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         if not create:
             return None
         path.mkdir(exist_ok=True)
@@ -227,7 +282,8 @@ def _parse_head_record(path: Path, expected_key: str) -> dict:
         sha = data["summary_sha256"]
         owner = data.get("owner")
         if (
-            key != expected_key
+            not isinstance(key, str)
+            or key != expected_key
             or not _KEY_RE.fullmatch(key)
             or type(rev) is not int
             or rev < 1
@@ -237,6 +293,9 @@ def _parse_head_record(path: Path, expected_key: str) -> dict:
             raise ValueError(_CORRUPT)
         if owner is not None:
             if not isinstance(owner, str) or (owner != "." and _relative(owner) != owner):
+                raise ValueError(_CORRUPT)
+            # Verify owner string actually hashes to expected_key (Z11)
+            if expected_key not in _valid_keys(owner):
                 raise ValueError(_CORRUPT)
         sv = data.get("schema_version")
         if sv is not None and (type(sv) is not int or sv not in (1, 2)):
@@ -257,7 +316,7 @@ def _read_owner_head(base: Path, owner_key: str) -> dict | None:
     if hdir is None:
         return None
     path = hdir / f"{owner_key}.head"
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         return None
     return _parse_head_record(path, owner_key)
 
@@ -267,7 +326,7 @@ def _read_owner_txn(base: Path, owner_key: str) -> dict | None:
     if hdir is None:
         return None
     path = hdir / f"{owner_key}.txn"
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         return None
     return _parse_head_record(path, owner_key)
 
@@ -307,7 +366,7 @@ def _remove_txn(base: Path, owner_key: str) -> None:
     if hdir is None:
         return
     path = hdir / f"{owner_key}.txn"
-    if path.exists():
+    if path.exists() or path.is_symlink():
         _check(path, directory=False)
         path.unlink()
         _fsync_dir(hdir)
@@ -316,7 +375,7 @@ def _remove_txn(base: Path, owner_key: str) -> None:
 def _parse_legacy_ledger(base: Path) -> tuple[dict[str, dict], list[str]]:
     """Parse v2.0.1 .heads.jsonl per line so a corrupted line does not hide valid entries."""
     ledger = base / _LEGACY_HEADS
-    if not ledger.exists():
+    if not ledger.exists() and not ledger.is_symlink():
         return {}, []
     errors: list[str] = []
     heads: dict[str, dict] = {}
@@ -364,74 +423,101 @@ def _parse_legacy_ledger(base: Path) -> tuple[dict[str, dict], list[str]]:
     return heads, errors
 
 
-def _pid_is_dead(pid: int) -> bool:
-    if pid <= 0:
-        return True
+def _acquire_os_lock(fd: int, *, shared: bool) -> bool:
     if os.name == "nt":
-        return False
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            return False
+    mode = (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB
     try:
-        os.kill(pid, 0)
-        return False
-    except ProcessLookupError:
+        fcntl.flock(fd, mode)
         return True
-    except PermissionError:
+    except BlockingIOError:
         return False
+
+
+def _release_os_lock(fd: int) -> None:
+    if os.name == "nt":
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+    else:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
 
 
 @contextmanager
-def _owner_lock(base: Path, owner_key: str):
-    """Per-owner exclusive lock file with stale-lock recovery. Does not block other owners."""
-    hdir = _heads_dir(base, create=True)
-    assert hdir is not None
+def _owner_lock(base: Path, owner_key: str, *, shared: bool = False, create: bool = True):
+    """Per-owner OS kernel file lock (never stolen by wall-clock age; kernel releases on crash).
+
+    When create=False and the lock file does not exist yet (pure read-only mode on legacy/empty store),
+    yields False without creating any file on disk. Otherwise yields True while holding the lock.
+    """
+    hdir = _heads_dir(base, create=create)
+    if hdir is None:
+        yield False
+        return
+
     lock_path = hdir / f"{owner_key}.lock"
+    if not create and not lock_path.exists() and not lock_path.is_symlink():
+        yield False
+        return
+
+    if lock_path.exists() or lock_path.is_symlink():
+        _check(lock_path, directory=False)
+
+    thread_lock = _get_thread_lock(str(lock_path.resolve(strict=False)))
     deadline = time.monotonic() + _LOCK_TIMEOUT_SEC
-    acquired = False
 
-    while True:
-        try:
-            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            try:
-                payload = json.dumps({"pid": os.getpid(), "ts": time.time()}).encode("utf-8")
-                os.write(fd, payload)
-            except BaseException:
-                os.close(fd)
-                lock_path.unlink(missing_ok=True)
-                raise
-            os.close(fd)
-            acquired = True
-            break
-        except FileExistsError:
-            # Check for stale lock from a crashed process
-            try:
-                info = json.loads(lock_path.read_text(encoding="utf-8"))
-                age = time.time() - float(info.get("ts", 0))
-                pid = int(info.get("pid", 0))
-                if age > _STALE_LOCK_SEC or _pid_is_dead(pid):
-                    lock_path.unlink(missing_ok=True)
-                    continue
-            except (OSError, TypeError, ValueError):
-                try:
-                    if time.time() - lock_path.stat().st_mtime > _STALE_LOCK_SEC:
-                        lock_path.unlink(missing_ok=True)
-                        continue
-                except OSError:
-                    continue
+    # Acquire in-process thread lock first with timeout
+    while not thread_lock.acquire(blocking=False):
+        if time.monotonic() >= deadline:
+            raise TimeoutError(
+                f"Checkpoint store busy for owner key {owner_key}. Retry after the active operation finishes."
+            )
+        time.sleep(0.01)
 
-            if time.monotonic() >= deadline:
-                raise OSError(
-                    f"Timed out waiting for checkpoint lock on owner key {owner_key}. "
-                    "Retry after the concurrent writer completes."
-                )
-            time.sleep(0.02)
-
+    fd: int | None = None
+    os_locked = False
     try:
-        yield
+        if create:
+            # Open or create lock file without truncating; never unlink while in use
+            flags = os.O_RDWR | os.O_CREAT
+            fd = os.open(lock_path, flags, 0o666)
+            _check(lock_path, directory=False)
+            # Ensure at least 1 byte exists for Windows msvcrt byte-range locking
+            if os.name == "nt" and os.fstat(fd).st_size == 0:
+                os.write(fd, b"\n")
+        else:
+            # Read-only lock acquisition on an already-existing lock file (zero byte mutations)
+            open_flags = os.O_RDWR if os.name == "nt" else os.O_RDONLY
+            fd = os.open(lock_path, open_flags)
+            _check(lock_path, directory=False)
+
+        while not _acquire_os_lock(fd, shared=shared):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(
+                    f"Checkpoint store busy for owner key {owner_key}. Retry after the active operation finishes."
+                )
+            time.sleep(0.01)
+        os_locked = True
+        yield True
     finally:
-        if acquired:
+        if fd is not None:
+            if os_locked:
+                _release_os_lock(fd)
             try:
-                lock_path.unlink(missing_ok=True)
+                os.close(fd)
             except OSError:
                 pass
+        thread_lock.release()
 
 
 def _summary(version: Path) -> tuple[dict, str, str, str | None, int | None]:
@@ -441,7 +527,7 @@ def _summary(version: Path) -> tuple[dict, str, str, str | None, int | None]:
         if owner != ".":
             _relative(owner)
         if (
-            version.parent.name != _key(owner)
+            version.parent.name not in _valid_keys(owner)
             or type(meta["revision"]) is not int
             or int(version.name) != meta["revision"]
         ):
@@ -471,7 +557,9 @@ def _summary(version: Path) -> tuple[dict, str, str, str | None, int | None]:
         raise ValueError(_CORRUPT) from exc
 
 
-def _read_version(version: Path, expected_owner: str | None = None) -> tuple[dict, dict, str, str | None, int | None]:
+def _read_version(
+    version: Path, expected_owner: str | None = None
+) -> tuple[dict, dict, str, str | None, int | None]:
     meta, checksum, summary_sha, prev_sha, sv = _summary(version)
     if expected_owner is not None and meta["owner"] != expected_owner:
         raise ValueError(_CORRUPT)
@@ -498,6 +586,7 @@ def _read_owner(
 ) -> tuple[dict, dict, str | None, bool]:
     """Verify full revision chain, head pointer, and transaction state for a single owner.
 
+    When recover=False (lint, launch preview, verify_store), NEVER modifies any file on disk.
     Returns (state, tracked_hashes, last_summary_sha, recovered_flag).
     """
     head = _read_owner_head(base, owner_key)
@@ -513,12 +602,14 @@ def _read_owner(
             raise ValueError(_CORRUPT)
         if txn is not None:
             if txn["revision"] == 1:
+                if owner is not None and txn.get("owner") is not None and txn["owner"] != owner:
+                    raise ValueError(_CORRUPT)
                 if recover:
                     _remove_txn(base, owner_key)
                     return {"owner": owner or txn.get("owner") or owner_key, "revision": 0}, {}, None, False
                 raise ValueError(
-                    f"Interrupted uncommitted checkpoint transaction for {owner or owner_key} (revision 1). "
-                    "Run resume to clear stale transaction state."
+                    f"Interrupted uncommitted checkpoint transaction for {owner or txn.get('owner') or owner_key} "
+                    "(revision 1). Run resume to clear stale transaction state."
                 )
             raise ValueError(_CORRUPT)
         return {"owner": owner or owner_key, "revision": 0}, {}, None, False
@@ -528,6 +619,7 @@ def _read_owner(
     last_hashes: dict = {}
     last_summary_sha: str | None = None
     summary_by_rev: dict[int, str] = {}
+    schema_by_rev: dict[int, int | None] = {}
     has_v2 = False
     resolved_owner = owner
 
@@ -548,14 +640,20 @@ def _read_owner(
                 raise ValueError(_CORRUPT)
         prev_summary_sha = summary_sha
         summary_by_rev[idx] = summary_sha
+        schema_by_rev[idx] = sv
         last_state = state
         last_hashes = hashes
         last_summary_sha = summary_sha
 
+    # Verify head/txn owner fields match the actual history owner (Z11)
+    if head is not None and head.get("owner") is not None and head["owner"] != resolved_owner:
+        raise ValueError(_CORRUPT)
+    if txn is not None and txn.get("owner") is not None and txn["owner"] != resolved_owner:
+        raise ValueError(_CORRUPT)
+
     last_rev = last_state["revision"]
     recovered = False
 
-    # Validate any historical head alignment first
     if head is not None:
         h_rev = head["revision"]
         if h_rev in summary_by_rev and summary_by_rev[h_rev] != head["summary_sha256"]:
@@ -565,16 +663,37 @@ def _read_owner(
         t_rev = txn["revision"]
         t_sha = txn["summary_sha256"]
         head_rev = head["revision"] if head is not None else 0
+        all_prior_legacy = all(schema_by_rev[i] is None for i in range(1, last_rev))
 
-        if last_rev == t_rev and last_summary_sha == t_sha and head_rev == t_rev - 1:
-            # Phase C (rename) succeeded, Phase D (head update) was interrupted
+        if (
+            last_rev == t_rev
+            and last_summary_sha == t_sha
+            and head is not None
+            and head_rev == t_rev
+            and head["summary_sha256"] == t_sha
+        ):
+            # K05: Revision AND .head are both committed & matched; only removing .txn failed
+            if recover:
+                _remove_txn(base, owner_key)
+                recovered = True
+            else:
+                raise ValueError(
+                    f"Confirmed checkpoint revision {t_rev} for '{resolved_owner}' has a leftover transaction marker. "
+                    "Run resume to clean it up."
+                )
+        elif (
+            last_rev == t_rev
+            and last_summary_sha == t_sha
+            and (head_rev == t_rev - 1 or (head is None and all_prior_legacy))
+        ):
+            # K06 / M02: Phase C (rename) succeeded, Phase D (.head write) was interrupted (including 2.0.0 upgrade)
             if recover:
                 _write_head(base, resolved_owner or last_state["owner"], owner_key, t_rev, t_sha)
                 _remove_txn(base, owner_key)
                 recovered = True
             else:
                 raise ValueError(
-                    f"Interrupted checkpoint publish for '{last_state['owner']}': revision {t_rev} is on disk "
+                    f"Interrupted checkpoint publish for '{resolved_owner}': revision {t_rev} is on disk "
                     "with pending head update. Run resume to finalize recovery."
                 )
         elif last_rev == t_rev - 1 and (head is None or head_rev == last_rev):
@@ -582,10 +701,16 @@ def _read_owner(
             if recover:
                 _remove_txn(base, owner_key)
                 if head_from_legacy and head is not None:
-                    _write_head(base, resolved_owner or last_state["owner"], owner_key, head["revision"], head["summary_sha256"])
+                    _write_head(
+                        base,
+                        resolved_owner or last_state["owner"],
+                        owner_key,
+                        head["revision"],
+                        head["summary_sha256"],
+                    )
             else:
                 raise ValueError(
-                    f"Interrupted uncommitted checkpoint transaction for '{last_state['owner']}' "
+                    f"Interrupted uncommitted checkpoint transaction for '{resolved_owner}' "
                     f"(revision {t_rev} not published). Run resume to clean up stale transaction marker."
                 )
         else:
@@ -603,7 +728,7 @@ def _read_owner(
                     head["summary_sha256"],
                 )
         elif has_v2:
-            # v2.0.2 records MUST have an independent per-owner head file
+            # v2.0.2+ records MUST have an independent per-owner head file
             raise ValueError(_CORRUPT)
 
     return last_state, last_hashes, last_summary_sha, recovered
@@ -612,69 +737,60 @@ def _read_owner(
 def migrate_store(root: Path) -> dict:
     """Safely and idempotently migrate v2.0.1 .heads.jsonl entries into per-owner _heads/<key>.head files.
 
-    Does not delete .heads.jsonl until every valid entry is verified in _heads/ and no parse errors exist.
+    Refuses to remove .heads.jsonl if ANY expected history directory is missing, corrupted, or unverified (Z13).
     """
     try:
         base = _folder(root, _STORE)
     except FileNotFoundError:
         return {"migrated": [], "errors": [], "legacy_removed": False}
+    except (OSError, ValueError) as exc:
+        return {"migrated": [], "errors": [str(exc)], "legacy_removed": False}
 
     legacy_heads, ledger_errors = _parse_legacy_ledger(base)
     migrated: list[str] = []
     errors = list(ledger_errors)
 
     for key, lhead in sorted(legacy_heads.items()):
-        existing = None
-        try:
-            existing = _read_owner_head(base, key)
-        except ValueError as exc:
-            errors.append(f"Corrupted per-owner head for {key}: {exc}")
-            continue
-        if existing is not None:
-            if existing["revision"] < lhead["revision"] or (
-                existing["revision"] == lhead["revision"]
-                and existing["summary_sha256"] != lhead["summary_sha256"]
-            ):
-                errors.append(f"Head mismatch during migration for {key}.")
+        folder = base / key
+        if not folder.exists() or folder.is_symlink():
+            errors.append(
+                f"Cannot complete migration for {key}: missing checkpoint history directory "
+                f"(expected revision {lhead['revision']})."
+            )
             continue
 
-        folder = base / key
-        owner_name = None
         try:
-            if folder.exists():
-                _check(folder)
+            _check(folder)
+            with _owner_lock(base, key, shared=False, create=True):
+                existing = _read_owner_head(base, key)
+                if existing is not None:
+                    # Verify full on-disk chain even when .head already exists (Z13)
+                    _read_owner(base, folder, None, key, recover=False)
+                    if existing["revision"] < lhead["revision"] or (
+                        existing["revision"] == lhead["revision"]
+                        and existing["summary_sha256"] != lhead["summary_sha256"]
+                    ):
+                        errors.append(f"Head mismatch during migration for {key}.")
+                    continue
+
                 state, _, _, _ = _read_owner(base, folder, None, key, legacy_head=lhead, recover=False)
-                owner_name = state["owner"]
-            _write_head(base, owner_name or ".", key, lhead["revision"], lhead["summary_sha256"])
-            # Preserve None owner when directory was already missing so recent() does not invent an owner
-            if owner_name is None:
-                hdir = _heads_dir(base, create=True)
-                assert hdir is not None
-                _atomic_write_meta(
-                    hdir / f"{key}.head",
-                    {
-                        "schema_version": 1,
-                        "owner": None,
-                        "key": key,
-                        "revision": lhead["revision"],
-                        "summary_sha256": lhead["summary_sha256"],
-                    },
-                )
-            migrated.append(key)
-        except (OSError, ValueError) as exc:
+                _write_head(base, state["owner"], key, lhead["revision"], lhead["summary_sha256"])
+                migrated.append(key)
+        except (OSError, TimeoutError, ValueError) as exc:
             errors.append(f"Migration failed for {key}: {exc}")
 
     legacy_removed = False
     ledger = base / _LEGACY_HEADS
     if ledger.exists() and not errors:
-        # Confirm every key in legacy_heads now has a readable per-owner head
         all_ok = True
         for key in legacy_heads:
             try:
-                if _read_owner_head(base, key) is None:
+                folder = base / key
+                if not folder.exists() or _read_owner_head(base, key) is None:
                     all_ok = False
                     break
-            except ValueError:
+                _read_owner(base, folder, None, key, recover=False)
+            except (OSError, ValueError):
                 all_ok = False
                 break
         if all_ok:
@@ -687,25 +803,41 @@ def migrate_store(root: Path) -> dict:
 
 def _collect_all_keys(base: Path) -> tuple[set[str], dict[str, dict], list[str]]:
     keys: set[str] = set()
-    for item in base.iterdir():
+    errors: list[str] = []
+
+    try:
+        base_entries = list(base.iterdir())
+    except OSError as exc:
+        return set(), {}, [f"Unable to read checkpoint store {base.name}: {exc}"]
+
+    for item in base_entries:
         if _KEY_RE.fullmatch(item.name):
             keys.add(item.name)
 
-    hdir = _heads_dir(base, create=False)
+    try:
+        hdir = _heads_dir(base, create=False)
+    except (OSError, ValueError) as exc:
+        errors.append(f"Corrupted checkpoint metadata folder '{_HEADS_DIR}': {exc}")
+        hdir = None
+
     if hdir is not None:
-        for item in hdir.iterdir():
-            if item.name.endswith(".head") and _KEY_RE.fullmatch(item.name[:-5]):
-                keys.add(item.name[:-5])
-            elif item.name.endswith(".txn") and _KEY_RE.fullmatch(item.name[:-4]):
-                keys.add(item.name[:-4])
+        try:
+            for item in hdir.iterdir():
+                if item.name.endswith(".head") and _KEY_RE.fullmatch(item.name[:-5]):
+                    keys.add(item.name[:-5])
+                elif item.name.endswith(".txn") and _KEY_RE.fullmatch(item.name[:-4]):
+                    keys.add(item.name[:-4])
+        except OSError as exc:
+            errors.append(f"Unable to read '{_HEADS_DIR}': {exc}")
 
     legacy_heads, ledger_errors = _parse_legacy_ledger(base)
     keys.update(legacy_heads.keys())
-    return keys, legacy_heads, ledger_errors
+    errors.extend(ledger_errors)
+    return keys, legacy_heads, errors
 
 
 def verify_store(root: Path) -> list[str]:
-    """Verify every owner's full checkpoint history, independent head pointers, and pending transactions."""
+    """Read-only verification of every owner's full checkpoint history, head pointers, and pending txns."""
     try:
         base = _folder(root, _STORE)
     except FileNotFoundError:
@@ -717,64 +849,116 @@ def verify_store(root: Path) -> list[str]:
     for key in sorted(keys):
         folder = base / key
         try:
-            if folder.exists():
-                _check(folder)
-            _read_owner(
-                base,
-                folder if folder.exists() else None,
-                None,
-                key,
-                legacy_head=legacy_heads.get(key),
-                recover=False,
-            )
-        except (OSError, ValueError) as exc:
+            with _owner_lock(base, key, shared=True, create=False):
+                if folder.exists() or folder.is_symlink():
+                    _check(folder)
+                _read_owner(
+                    base,
+                    folder if folder.exists() else None,
+                    None,
+                    key,
+                    legacy_head=legacy_heads.get(key),
+                    recover=False,
+                )
+        except (OSError, TimeoutError, ValueError) as exc:
             errors.append(f"Handoff history error in {key}: {exc}")
 
     return errors
 
 
-def load(root: Path, owner: str) -> dict:
-    """Verify full history for one owner, finalize any safe pending head recovery, and detect file changes."""
+def _consistent_snapshot_read(
+    base: Path,
+    folder: Path,
+    owner: str,
+    key: str,
+    *,
+    legacy_head: dict | None,
+    recover: bool,
+) -> tuple[dict, dict, str | None, bool]:
+    """Read owner state under OS lock when available, or retry on concurrent metadata change (Z09)."""
+    for attempt in range(_READ_RETRY_COUNT):
+        with _owner_lock(base, key, shared=(not recover), create=recover) as locked:
+            if locked:
+                if folder.exists() or folder.is_symlink():
+                    _check(folder)
+                return _read_owner(
+                    base,
+                    folder if folder.exists() else None,
+                    owner,
+                    key,
+                    legacy_head=legacy_head,
+                    recover=recover,
+                )
+            # No lock file existed yet (pure read-only on legacy/empty store): verify stable snapshot
+            hdir = base / _HEADS_DIR
+            before_lock = (hdir / f"{key}.lock").exists() if hdir.is_dir() else False
+            try:
+                if folder.exists() or folder.is_symlink():
+                    _check(folder)
+                res = _read_owner(
+                    base,
+                    folder if folder.exists() else None,
+                    owner,
+                    key,
+                    legacy_head=legacy_head,
+                    recover=False,
+                )
+                after_lock = (hdir / f"{key}.lock").exists() if hdir.is_dir() else False
+                if before_lock == after_lock:
+                    return res
+            except ValueError:
+                after_lock = (hdir / f"{key}.lock").exists() if hdir.is_dir() else False
+                if not after_lock or attempt == _READ_RETRY_COUNT - 1:
+                    raise
+        time.sleep(0.015)
+
+    raise TimeoutError(f"Checkpoint store busy while reading '{owner}'. Retry shortly.")
+
+
+def load(root: Path, owner: str, *, recover: bool = True) -> dict:
+    """Verify full history for one owner and detect tracked file changes.
+
+    Set recover=False for strictly read-only inspection (lint, launch preview) so ZERO disk bytes change (Z10).
+    """
     owner = _owner(root, owner)
-    key = _key(owner)
     try:
         base = _folder(root, _STORE)
     except FileNotFoundError:
         return {"owner": owner, "revision": 0, "changed": []}
 
-    legacy_heads, _ = _parse_legacy_ledger(base)
+    legacy_heads, ledger_errors = _parse_legacy_ledger(base)
+    key = _resolve_owner_key(base, owner, legacy_heads)
     folder = base / key
-    if folder.exists():
-        _check(folder)
 
-    # Lock only when recovery or legacy migration might write metadata
-    needs_lock = (
-        _heads_dir(base, create=False) is not None
-        and (
-            (base / _HEADS_DIR / f"{key}.txn").exists()
-            or (key in legacy_heads and not (base / _HEADS_DIR / f"{key}.head").exists())
-        )
-    ) or (key in legacy_heads and _heads_dir(base, create=False) is None)
+    # Z14: If legacy .heads.jsonl has corrupted lines and this owner does not yet have an independent .head, refuse
+    has_independent_head = False
+    try:
+        has_independent_head = _read_owner_head(base, key) is not None
+    except ValueError:
+        # Let _read_owner raise the proper _CORRUPT for this owner's own head
+        has_independent_head = True
 
-    if needs_lock:
-        with _owner_lock(base, key):
-            state, hashes, _, recovered = _read_owner(
-                base,
-                folder if folder.exists() else None,
-                owner,
-                key,
-                legacy_head=legacy_heads.get(key),
-                recover=True,
-            )
-    else:
-        state, hashes, _, recovered = _read_owner(
-            base,
-            folder if folder.exists() else None,
-            owner,
-            key,
-            legacy_head=legacy_heads.get(key),
-            recover=False,
+    if ledger_errors and not has_independent_head:
+        raise ValueError(
+            f"Legacy .heads.jsonl has corrupted entries; inspect before continuing ({ledger_errors[0]})."
         )
+
+    # Only acquire exclusive lock / create lock file if recover=True AND write recovery/migration is actually needed
+    needs_write = False
+    if recover:
+        hdir = _heads_dir(base, create=False)
+        has_txn = hdir is not None and (hdir / f"{key}.txn").exists()
+        needs_legacy_mig = key in legacy_heads and not has_independent_head
+        needs_write = has_txn or needs_legacy_mig
+
+    state, hashes, _, recovered = _consistent_snapshot_read(
+        base,
+        folder,
+        owner,
+        key,
+        legacy_head=legacy_heads.get(key),
+        recover=needs_write,
+    )
 
     changed = []
     for path, expected in hashes.items():
@@ -788,11 +972,13 @@ def load(root: Path, owner: str) -> dict:
     result = {**state, "changed": changed}
     if recovered:
         result["recovered"] = True
+    if ledger_errors:
+        result["warnings"] = ledger_errors
     return result
 
 
 def recent(root: Path) -> list[dict]:
-    """Return metadata for recent checkpoints without reading state.json bodies.
+    """Return metadata for recent checkpoints without reading state.json bodies or mutating disk.
 
     Isolates corrupted or missing owner histories so healthy owners remain visible.
     """
@@ -801,60 +987,91 @@ def recent(root: Path) -> list[dict]:
     except FileNotFoundError:
         return []
 
-    keys, legacy_heads, _ = _collect_all_keys(base)
+    keys, legacy_heads, store_errors = _collect_all_keys(base)
     rows = []
+
+    for err in store_errors:
+        rows.append(
+            {
+                "owner": _LEGACY_HEADS if ".heads.jsonl" in err else _HEADS_DIR,
+                "agent": "CORRUPTED",
+                "revision": -1,
+                "updated": "",
+                "error": err,
+            }
+        )
 
     for key in sorted(keys):
         folder = base / key
         try:
-            head = _read_owner_head(base, key)
-            if head is None:
-                head = legacy_heads.get(key)
-            txn = _read_owner_txn(base, key)
+            with _owner_lock(base, key, shared=True, create=False):
+                head = _read_owner_head(base, key)
+                if head is None:
+                    head = legacy_heads.get(key)
+                txn = _read_owner_txn(base, key)
 
-            if not folder.exists():
+                if not folder.exists():
+                    if head is not None:
+                        rows.append(
+                            {
+                                "owner": head.get("owner") or key,
+                                "agent": "CORRUPTED",
+                                "revision": -1,
+                                "updated": "",
+                                "error": (
+                                    f"Missing checkpoint history directory for expected revision {head['revision']}."
+                                ),
+                            }
+                        )
+                    elif txn is not None:
+                        rows.append(
+                            {
+                                "owner": txn.get("owner") or key,
+                                "agent": "CORRUPTED",
+                                "revision": -1,
+                                "updated": "",
+                                "error": (
+                                    f"Pending checkpoint transaction without history directory (revision {txn['revision']})."
+                                ),
+                            }
+                        )
+                    continue
+
+                _check(folder)
+                versions = _versions(folder)
+                if not versions:
+                    if head is not None or txn is not None:
+                        raise ValueError(_CORRUPT)
+                    continue
+
+                meta, _, summary_sha, _, sv = _summary(versions[-1])
+                display_owner = meta["owner"]
+                if head is not None and head.get("owner") is not None and head["owner"] != display_owner:
+                    raise ValueError(_CORRUPT)
+                if txn is not None:
+                    if txn.get("owner") is not None and txn["owner"] != display_owner:
+                        raise ValueError(_CORRUPT)
+                    rows.append(
+                        {
+                            "owner": display_owner,
+                            "agent": "CORRUPTED",
+                            "revision": -1,
+                            "updated": "",
+                            "error": (
+                                f"Interrupted checkpoint transaction for '{display_owner}' "
+                                f"(revision {txn['revision']}). Run resume '{display_owner}' to recover."
+                            ),
+                        }
+                    )
+                    continue
                 if head is not None:
-                    rows.append(
-                        {
-                            "owner": head.get("owner") or key,
-                            "agent": "CORRUPTED",
-                            "revision": -1,
-                            "updated": "",
-                            "error": f"Missing checkpoint history directory for expected revision {head['revision']}.",
-                        }
-                    )
-                elif txn is not None:
-                    rows.append(
-                        {
-                            "owner": txn.get("owner") or key,
-                            "agent": "CORRUPTED",
-                            "revision": -1,
-                            "updated": "",
-                            "error": f"Pending checkpoint transaction without history directory (revision {txn['revision']}).",
-                        }
-                    )
-                continue
-
-            _check(folder)
-            versions = _versions(folder)
-            if not versions:
-                if head is not None or txn is not None:
+                    if meta["revision"] != head["revision"] or summary_sha != head["summary_sha256"]:
+                        raise ValueError(_CORRUPT)
+                elif sv == 2:
                     raise ValueError(_CORRUPT)
-                continue
 
-            meta, _, summary_sha, _, sv = _summary(versions[-1])
-            if txn is not None:
-                raise ValueError(
-                    f"Interrupted checkpoint transaction (revision {txn['revision']}). Run resume to recover."
-                )
-            if head is not None:
-                if meta["revision"] != head["revision"] or summary_sha != head["summary_sha256"]:
-                    raise ValueError(_CORRUPT)
-            elif sv == 2:
-                raise ValueError(_CORRUPT)
-
-            rows.append(meta)
-        except (OSError, ValueError) as exc:
+                rows.append(meta)
+        except (OSError, TimeoutError, ValueError) as exc:
             rows.append(
                 {
                     "owner": key,
@@ -880,23 +1097,31 @@ def _write(path: Path, value: dict) -> str:
 
 
 def save(root: Path, owner: str, data: dict) -> dict:
-    """Publish a complete revision atomically with per-owner locking and write-ahead head transaction."""
+    """Publish a complete revision atomically with per-owner OS locking and write-ahead head transaction."""
     owner = _owner(root, owner)
     state = _validate(data)
     revision = data["revision"]
     base = _folder(root, _STORE, create=True)
-    owner_key = _key(owner)
+    legacy_heads, ledger_errors = _parse_legacy_ledger(base)
+    owner_key = _resolve_owner_key(base, owner, legacy_heads)
 
-    with _owner_lock(base, owner_key):
-        legacy_heads, _ = _parse_legacy_ledger(base)
+    with _owner_lock(base, owner_key, shared=False, create=True):
+        legacy_heads, ledger_errors = _parse_legacy_ledger(base)
+        existing_head = _read_owner_head(base, owner_key)
+        if ledger_errors and existing_head is None:
+            raise ValueError(
+                f"Legacy .heads.jsonl has corrupted entries; inspect before saving ({ledger_errors[0]})."
+            )
+
         folder = _folder(root, f"{_STORE}/{owner_key}", create=True)
-        # Refuse to write over an unrecovered interrupted publish; clear only uncommitted stale txn
+        # Refuse to write over an unrecovered interrupted publish; user must run resume first
         txn = _read_owner_txn(base, owner_key)
         if txn is not None and (folder / f"{txn['revision']:012d}").exists():
             raise ValueError(
                 f"Interrupted checkpoint publish detected for revision {txn['revision']}. "
-                "Run resume first to finalize recovery before saving a new checkpoint."
+                f"Run resume '{owner}' first to finalize recovery before saving a new checkpoint."
             )
+
         current_state, _, prev_summary_sha, _ = _read_owner(
             base,
             folder,
@@ -907,6 +1132,10 @@ def save(root: Path, owner: str, data: dict) -> dict:
         )
         if current_state["revision"] != revision:
             raise ValueError(_CONFLICT)
+
+        # K06: Before upgrading a legacy v2.0.0 history (no .head yet) to v2.0.2, pin the verified legacy revision first
+        if revision > 0 and prev_summary_sha is not None and _read_owner_head(base, owner_key) is None:
+            _write_head(base, owner, owner_key, revision, prev_summary_sha)
 
         try:
             state["sha256"] = {path: _digest(root / owner, path) for path in state["files"]}
@@ -955,16 +1184,22 @@ def save(root: Path, owner: str, data: dict) -> dict:
                 raise
             published = True
 
-            # Finalize per-owner independent head pointer, then clear txn marker
+            # Finalize per-owner independent head pointer, then clear confirmed txn marker
             try:
                 _write_head(base, owner, owner_key, meta["revision"], summary_sha)
                 head_updated = True
                 _remove_txn(base, owner_key)
                 txn_written = False
             except BaseException as exc:
+                if head_updated:
+                    raise OSError(
+                        f"Revision {meta['revision']} and its head pointer were saved, "
+                        f"but removing the transaction marker failed ({exc}). "
+                        f"Run resume '{owner}' to clean it up before saving again."
+                    ) from exc
                 raise OSError(
                     f"Revision {meta['revision']} was published to disk, but updating head metadata failed ({exc}). "
-                    "Run resume to finalize recovery before saving another checkpoint."
+                    f"Run resume '{owner}' to finalize recovery before saving another checkpoint."
                 ) from exc
         except BaseException as exc:
             primary = exc

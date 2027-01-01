@@ -708,7 +708,7 @@ def plan_launch(root: Path, cwd: Path, agent_name: str | None = None) -> dict:
     owner = active
     import loomroute_memory
 
-    state = loomroute_memory.load(catalog.root, owner)
+    state = loomroute_memory.load(catalog.root, owner, recover=False)
     revision = state["revision"]
     changed = state.get("changed", [])
 

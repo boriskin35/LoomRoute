@@ -266,16 +266,19 @@ def audit(root: Path) -> list[str]:
     if checks_text is not None and "использование только абсолютных путей" in checks_text:
         problems.append("templates/checks.template.md still demands absolute paths")
 
-    # 11. Full handoff memory integrity (all revisions + independent per-owner heads + pending txns)
-    problems.extend(loomroute_memory.verify_store(root))
+    # 11. Full handoff memory integrity (strictly read-only: never mutates _heads/ or .txn during lint)
+    try:
+        problems.extend(loomroute_memory.verify_store(root))
+    except (OSError, TimeoutError, ValueError) as exc:
+        problems.append(str(exc))
     try:
         for meta in loomroute_memory.recent(root):
             if "error" in meta:
                 problems.append(meta["error"])
                 continue
             owner = catalog.owner(meta["owner"])
-            loomroute_memory.load(root, owner)
-    except (OSError, ValueError) as exc:
+            loomroute_memory.load(root, owner, recover=False)
+    except (OSError, TimeoutError, ValueError) as exc:
         problems.append(str(exc))
 
     return list(dict.fromkeys(problems))

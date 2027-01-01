@@ -190,6 +190,49 @@ class LintTest(unittest.TestCase):
         errors = lint.audit(ws)
         self.assertTrue(any("unexpected table header" in e for e in errors))
 
+    def test_z10_z12_lint_and_launch_are_readonly_and_file_at_heads_gives_clean_error(self):
+        import subprocess
+        from unittest.mock import patch
+        import loomroute
+        import loomroute_memory as memory
+
+        ws = self._copy_workspace()
+        base = ws / "individual/logs/Active_Projects/loomroute-v1"
+        payload = {"revision": 0, "agent": "Codex", "done": "v1", "checked": "ok", "next": "n", "files": []}
+        memory.save(ws, "work", payload)
+
+        with patch.object(memory, "_write_head", side_effect=OSError("fail head")):
+            with self.assertRaises(OSError):
+                memory.save(ws, "work", {**payload, "revision": 1, "done": "v2"})
+
+        def snap():
+            return {
+                p.relative_to(base).as_posix(): p.read_bytes()
+                for p in sorted(base.rglob("*"))
+                if p.is_file()
+            }
+
+        before = snap()
+        # Neither lint nor plan_launch may mutate store files or remove .txn
+        self.assertTrue(lint.audit(ws))
+        with self.assertRaises(ValueError):
+            loomroute.plan_launch(ws, ws / "work", None)
+        self.assertEqual(snap(), before)
+
+        # Z12: File instead of _heads directory -> CLI exits 1 with diagnostic, no traceback
+        shutil.rmtree(base / "_heads")
+        (base / "_heads").write_text("file instead of dir", encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, "-B", "-X", "utf8", str(ws / "skills/loomroute_lint.py")],
+            cwd=str(ws),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("_heads", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
