@@ -204,10 +204,10 @@ bash ./skills/lint.sh --full
 
 ---
 
-## 7. Upgrading Safely (from v1.1.0 / v2.0.0 / v2.0.1 to v2.0.2)
+## 7. Upgrading Safely (from v1.1.0 / v2.0.0 / v2.0.1 / v2.0.2 to v2.0.3)
 
 ### Privacy Check When Upgrading from v2.0.0
-In v2.0.2, personal Second Brain files (`individual/MEMORY.md`, `individual/01_Core_Context/*.md` except `_README.md` and `*.example.md`, `individual/inbox/`, `individual/notes/`, `individual/logs/Daily_Insights/`, `individual/logs/Active_Projects/`, and `/archive/*`) are ignored by `.gitignore`, and starter templates are named `*.example.md`.
+In v2.0.3, personal Second Brain files (`individual/MEMORY.md`, all non-template files and subdirectories under `individual/01_Core_Context/`, `individual/inbox/`, `individual/notes/`, `individual/logs/Daily_Insights/`, `individual/logs/Active_Projects/`, `/archive/*`), local registry overlays (`registry.local.md`), and generated work packets (`**/brief.md`, `**/checks.md`) are ignored by `.gitignore`, while shared templates stay tracked.
 
 **Important:** `.gitignore` does not untrack files that Git was already tracking:
 1. Back up your personal files outside the repository first.
@@ -217,11 +217,12 @@ In v2.0.2, personal Second Brain files (`individual/MEMORY.md`, `individual/01_C
    ```
 3. After reviewing the list, stop tracking personal files **without deleting them locally** using `git rm --cached <path>` (only for files you want to keep private).
 4. If sensitive data was ever pushed to a public remote repository earlier, rotate any exposed credentials and evaluate Git history cleanup separately — never rewrite history automatically without a verified backup.
-5. **Client materials & registries:** Workspace files like `work/registry.md`, `brief.md`, and `checks.md` are tracked if you commit your workspace to Git. Always inspect `git status` and `git diff --cached --name-only` before pushing, and keep real client names or private project repos in a **private** repository rather than a public fork.
+5. **Client materials & local registries:** Keep confidential client names in a gitignored `registry.local.md` (same table headers as `registry.md`), always inspect `git status` and `git diff --cached --name-only` before pushing, and keep real client repos in a **private** repository rather than a public fork.
 
-### Memory Migration (v2.0.0 / v2.0.1 -> v2.0.2)
-- Existing v2.0.0 checkpoints remain readable and automatically chain into v2.0.2 on the next `checkpoint`.
+### Memory Migration (v2.0.0 / v2.0.1 / v2.0.2 -> v2.0.3)
+- Existing v2.0.0 checkpoints remain readable and automatically pin and chain into v2.0.3 on the next `checkpoint`.
 - Existing v2.0.1 `.heads.jsonl` entries migrate safely and idempotently into per-owner `_heads/<key>.head` files.
+- Existing pre-v2.0.3 Windows backslash-hashed owner folders remain readable automatically via canonical-key fallback.
 
 ### Upgrading from v1.1.0
 1. Create a full independent backup of your workspace outside the repository (Git commits do **not** save untracked or ignored files such as `.env`, local notes, or logs).

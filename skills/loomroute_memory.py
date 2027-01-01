@@ -151,6 +151,17 @@ def _valid_keys(owner: str) -> set[str]:
     return {_key(owner), _legacy_win_key(owner)}
 
 
+def _has_key_data(base: Path, k: str, legacy_heads: dict[str, dict] | None = None) -> bool:
+    if (base / k).exists():
+        return True
+    hdir = base / _HEADS_DIR
+    if hdir.is_dir() and ((hdir / f"{k}.head").exists() or (hdir / f"{k}.txn").exists()):
+        return True
+    if legacy_heads and k in legacy_heads:
+        return True
+    return False
+
+
 def _resolve_owner_key(base: Path, owner: str, legacy_heads: dict[str, dict] | None = None) -> str:
     """Prefer canonical key; fall back to pre-v2.0.3 Windows key if only that history exists."""
     canon = _key(owner)
@@ -158,21 +169,71 @@ def _resolve_owner_key(base: Path, owner: str, legacy_heads: dict[str, dict] | N
     if canon == legacy:
         return canon
 
-    def has_data(k: str) -> bool:
-        if (base / k).exists():
-            return True
-        hdir = base / _HEADS_DIR
-        if hdir.is_dir() and ((hdir / f"{k}.head").exists() or (hdir / f"{k}.txn").exists()):
-            return True
-        if legacy_heads and k in legacy_heads:
-            return True
-        return False
-
-    if has_data(canon):
+    has_canon = _has_key_data(base, canon, legacy_heads)
+    has_legacy = _has_key_data(base, legacy, legacy_heads)
+    if has_canon and has_legacy:
+        raise ValueError(
+            f"Conflicting checkpoint histories found for '{owner}' (both canonical and legacy Windows keys exist). "
+            "Reconcile backups before continuing."
+        )
+    if has_canon:
         return canon
-    if has_data(legacy):
+    if has_legacy:
         return legacy
     return canon
+
+
+_BINDINGS_FILE = "owner-bindings.json"
+
+
+def _load_bindings(root: Path, base: Path, legacy_heads: dict[str, dict]) -> dict[str, str]:
+    """Load and validate optional local rename bindings: {new_owner: original_owner} (Z16)."""
+    path = base / _BINDINGS_FILE
+    if not path.exists():
+        return {}
+    _check(path, directory=False)
+
+    def unique_pairs(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError(f"Duplicate key in {_BINDINGS_FILE}: {k!r}")
+            out[k] = v
+        return out
+
+    try:
+        mapping = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_pairs)
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"Invalid {_BINDINGS_FILE}: {exc}") from exc
+
+    if not isinstance(mapping, dict):
+        raise ValueError(f"Expected a JSON object in {_BINDINGS_FILE}.")
+
+    seen_old: set[str] = set()
+    for new_owner, old_owner in mapping.items():
+        if (
+            not isinstance(new_owner, str)
+            or not isinstance(old_owner, str)
+            or _relative(new_owner) != new_owner
+            or _relative(old_owner) != old_owner
+            or "/" not in new_owner
+            or "/" not in old_owner
+            or new_owner.split("/")[0] != old_owner.split("/")[0]
+            or old_owner in mapping
+            or old_owner in seen_old
+        ):
+            raise ValueError(f"Invalid or overlapping project binding in {_BINDINGS_FILE}: {new_owner} -> {old_owner}")
+        if (root / old_owner).exists() or _owner(root, new_owner) != new_owner:
+            raise ValueError(
+                f"Rename binding requires a retired old folder and a live new folder: {old_owner} -> {new_owner}."
+            )
+        if any(_has_key_data(base, k, legacy_heads) for k in _valid_keys(new_owner)):
+            raise ValueError(f"Cannot combine existing histories for '{new_owner}' and '{old_owner}'.")
+        old_key = _resolve_owner_key(base, old_owner, legacy_heads)
+        if not (base / old_key / "000000000001").is_dir():
+            raise ValueError(f"No original checkpoint history found for '{old_owner}' in {_BINDINGS_FILE}.")
+        seen_old.add(old_owner)
+    return mapping
 
 
 def _digest(project: Path, relative: str) -> str:
@@ -871,6 +932,10 @@ def verify_store(root: Path) -> list[str]:
         return [str(exc)]
 
     keys, legacy_heads, errors = _collect_all_keys(base)
+    try:
+        _load_bindings(root, base, legacy_heads)
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
     for key in sorted(keys):
         folder = base / key
         try:
@@ -959,7 +1024,8 @@ def load(root: Path, owner: str, *, recover: bool = True) -> dict:
         return {"owner": owner, "revision": 0, "changed": []}
 
     legacy_heads, ledger_errors = _parse_legacy_ledger(base)
-    key = _resolve_owner_key(base, owner, legacy_heads)
+    identity = _load_bindings(root, base, legacy_heads).get(owner, owner)
+    key = _resolve_owner_key(base, identity, legacy_heads)
     folder = base / key
 
     # Z14: If legacy .heads.jsonl has corrupted lines and this owner does not yet have an independent .head, refuse
@@ -986,7 +1052,7 @@ def load(root: Path, owner: str, *, recover: bool = True) -> dict:
     state, hashes, _, recovered = _consistent_snapshot_read(
         base,
         folder,
-        owner,
+        identity,
         key,
         legacy_head=legacy_heads.get(key),
         recover=needs_write,
@@ -1001,7 +1067,7 @@ def load(root: Path, owner: str, *, recover: bool = True) -> dict:
             pass
         changed.append(path)
 
-    result = {**state, "changed": changed}
+    result = {**state, "owner": owner, "changed": changed}
     if recovered:
         result["recovered"] = True
     if ledger_errors:
@@ -1020,12 +1086,22 @@ def recent(root: Path) -> list[dict]:
         return []
 
     keys, legacy_heads, store_errors = _collect_all_keys(base)
+    reverse_bindings: dict[str, str] = {}
+    try:
+        bindings = _load_bindings(root, base, legacy_heads)
+        reverse_bindings = {old: new for new, old in bindings.items()}
+    except (OSError, ValueError) as exc:
+        store_errors.append(str(exc))
     rows = []
 
     for err in store_errors:
         rows.append(
             {
-                "owner": _LEGACY_HEADS if ".heads.jsonl" in err else _HEADS_DIR,
+                "owner": (
+                    _BINDINGS_FILE
+                    if _BINDINGS_FILE in err
+                    else (_LEGACY_HEADS if ".heads.jsonl" in err else _HEADS_DIR)
+                ),
                 "agent": "CORRUPTED",
                 "revision": -1,
                 "updated": "",
@@ -1138,6 +1214,10 @@ def recent(root: Path) -> list[dict]:
                 }
             )
 
+    for row in rows:
+        if row["owner"] in reverse_bindings:
+            row["owner"] = reverse_bindings[row["owner"]]
+
     return sorted(rows, key=lambda row: row["updated"], reverse=True)
 
 
@@ -1159,7 +1239,8 @@ def save(root: Path, owner: str, data: dict) -> dict:
     revision = data["revision"]
     base = _folder(root, _STORE, create=True)
     legacy_heads, ledger_errors = _parse_legacy_ledger(base)
-    owner_key = _resolve_owner_key(base, owner, legacy_heads)
+    identity = _load_bindings(root, base, legacy_heads).get(owner, owner)
+    owner_key = _resolve_owner_key(base, identity, legacy_heads)
 
     with _owner_lock(base, owner_key, shared=False, create=True):
         legacy_heads, ledger_errors = _parse_legacy_ledger(base)
@@ -1181,7 +1262,7 @@ def save(root: Path, owner: str, data: dict) -> dict:
         current_state, _, prev_summary_sha, _ = _read_owner(
             base,
             folder,
-            owner,
+            identity,
             owner_key,
             legacy_head=legacy_heads.get(owner_key),
             recover=True,
@@ -1191,7 +1272,7 @@ def save(root: Path, owner: str, data: dict) -> dict:
 
         # K06: Before upgrading a legacy v2.0.0 history (no .head yet) to v2.0.2, pin the verified legacy revision first
         if revision > 0 and prev_summary_sha is not None and _read_owner_head(base, owner_key) is None:
-            _write_head(base, owner, owner_key, revision, prev_summary_sha)
+            _write_head(base, identity, owner_key, revision, prev_summary_sha)
 
         try:
             state["sha256"] = {path: _digest(root / owner, path) for path in state["files"]}
@@ -1199,7 +1280,7 @@ def save(root: Path, owner: str, data: dict) -> dict:
             raise ValueError("Every path in 'files' must exist inside the project.") from None
 
         meta = dict(
-            owner=owner,
+            owner=identity,
             agent=state.pop("agent"),
             revision=revision + 1,
             updated=datetime.now(timezone.utc).isoformat(),
@@ -1227,7 +1308,7 @@ def save(root: Path, owner: str, data: dict) -> dict:
             summary_sha = _write(ready / "summary.json", {**summary_payload, "state_sha256": checksum})
 
             # Write-ahead transaction intent before publishing revision folder
-            _write_txn(base, owner, owner_key, meta["revision"], summary_sha)
+            _write_txn(base, identity, owner_key, meta["revision"], summary_sha)
             txn_written = True
 
             # Commit point: publish immutable revision folder
@@ -1242,7 +1323,7 @@ def save(root: Path, owner: str, data: dict) -> dict:
 
             # Finalize per-owner independent head pointer, then clear confirmed txn marker
             try:
-                _write_head(base, owner, owner_key, meta["revision"], summary_sha)
+                _write_head(base, identity, owner_key, meta["revision"], summary_sha)
                 head_updated = True
                 _remove_txn(base, owner_key)
                 txn_written = False
@@ -1278,4 +1359,4 @@ def save(root: Path, owner: str, data: dict) -> dict:
                             f"Revision {meta['revision']} was already saved. {message}. "
                             "Run resume before saving another checkpoint."
                         ) from cleanup
-        return meta
+        return {**meta, "owner": owner, "files": state["files"]}

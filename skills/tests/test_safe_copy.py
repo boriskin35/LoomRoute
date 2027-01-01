@@ -348,6 +348,37 @@ class SafeCopyTest(unittest.TestCase):
         self.assertTrue((arch / "brief.md").is_file())
         self.assertTrue((arch / "checks.md").is_file())
 
+    def test_k01_hardlink_backup_rejected_by_verify_move_and_finalize(self):
+        bak_hl = self.base / "bak-hardlink"
+        bak_hl.mkdir()
+        (bak_hl / "sub").mkdir()
+        (bak_hl / "empty-folder").mkdir()
+        os.link(self.src / "index.html", bak_hl / "index.html")
+        os.link(self.src / "sub/app.js", bak_hl / "sub/app.js")
+
+        self.assertFalse(sc.verify_backup(self.src, bak_hl))
+        with self.assertRaisesRegex(ValueError, "Backup verification failed"):
+            sc.safe_move(self.src, self.dst, backup=bak_hl, confirm_delete=True)
+        self.assertTrue(self.src.exists())
+        self.assertFalse(self.dst.exists())
+
+        sc.safe_copy(self.src, self.dst)
+        with self.assertRaisesRegex(ValueError, "hardlinked|Backup"):
+            sc.finalize_move(self.src, self.dst, backup=bak_hl, confirm_delete=True)
+        self.assertTrue(self.src.exists())
+
+    def test_z04_publish_staging_refuses_existing_empty_directory(self):
+        staging = self.base / "staged-dir"
+        staging.mkdir()
+        _write(staging / "ok.txt", "data")
+        existing_empty = self.base / "existing-empty-dir"
+        existing_empty.mkdir()
+        with self.assertRaises((OSError, ValueError)):
+            sc._publish_staging(staging, existing_empty, is_file=False)
+        self.assertTrue(staging.is_dir())
+        self.assertTrue(existing_empty.is_dir())
+        self.assertEqual(list(existing_empty.iterdir()), [])
+
 
 class GitPrivacyTest(unittest.TestCase):
     def setUp(self):
@@ -375,6 +406,10 @@ class GitPrivacyTest(unittest.TestCase):
             "individual/01_Core_Context/private-notes.txt",
             "individual/01_Core_Context/nested/sub-profile.md",
             "individual/MEMORY.md",
+            "registry.local.md",
+            "work/registry.local.md",
+            "work/client-a/brief.md",
+            "work/client-a/checks.md",
             "work/.env.production",
         ]
         tracked_examples = [
@@ -383,6 +418,8 @@ class GitPrivacyTest(unittest.TestCase):
             "individual/01_Core_Context/_README.md",
             "individual/01_Core_Context/user-profile.example.md",
             "individual/logs/Active_Projects/.gitkeep",
+            "templates/brief.template.md",
+            "templates/checks.template.md",
             "work/.env.example",
         ]
         for rel in ignored_paths + tracked_examples:

@@ -4,8 +4,11 @@
 !.env.example
 !.env.template
 
-# Local user agent overrides, handoff state, and project logs
+# Local user agent overrides, local registries, work packets, handoff state, and project logs
 skills/agents.local.json
+registry.local.md
+**/brief.md
+**/checks.md
 individual/logs/Active_Projects/*
 !individual/logs/Active_Projects/.gitkeep
 

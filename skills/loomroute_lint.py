@@ -14,6 +14,7 @@ ALLOWED_ROOT_FILES = {
     "README.md",
     "README.RU.md",
     "registry.md",
+    "registry.local.md",
     "CHANGELOG.md",
     "LICENSE",
     ".gitignore",

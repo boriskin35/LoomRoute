@@ -2,11 +2,41 @@ name: LoomRoute CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, v2.0.3-dev]
   pull_request:
     branches: [main]
 
 jobs:
+  validate-yaml:
+    name: Validate GitHub YAML
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Parse all YAML files under .github/ (CI only)
+        run: |
+          python -m pip install --quiet PyYAML
+          python - <<'PYTHON'
+          from pathlib import Path
+          import yaml
+
+          yaml_files = sorted(
+              p for p in Path(".github").rglob("*") if p.suffix.lower() in (".yml", ".yaml")
+          )
+          assert yaml_files, "Expected at least one YAML file under .github/"
+          for path in yaml_files:
+              data = yaml.safe_load(path.read_text(encoding="utf-8"))
+              if not isinstance(data, dict):
+                  raise ValueError(f"Expected a YAML mapping in {path}")
+              print(f"OK YAML: {path.as_posix()}")
+          PYTHON
+
   lint-and-test:
     name: ${{ matrix.os }} (Python 3.13)
     runs-on: ${{ matrix.os }}

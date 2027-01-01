@@ -792,6 +792,55 @@ class MemoryTest(unittest.TestCase):
         errs = memory.verify_store(self.root)
         self.assertTrue(any(orphan_key in e and "loomroute-v1/" in e for e in errs))
 
+    def test_z16_z39_owner_bindings_preserves_history_forbids_merge_and_save_returns_files(self):
+        meta1 = self.save(done="Before rename")
+        # Z39: save() includes tracked files list alongside revision and updated timestamp
+        self.assertEqual(meta1["files"], ["index.html"])
+        self.assertEqual(meta1["owner"], self.owner)
+
+        # Rename work/demo-app -> work/renamed-app and bind in owner-bindings.json
+        old_dir = self.root / self.owner
+        new_owner = "work/renamed-app"
+        new_dir = self.root / new_owner
+        old_dir.rename(new_dir)
+        base = self.logs / "loomroute-v1"
+        bindings_path = base / "owner-bindings.json"
+        bindings_path.write_text(json.dumps({new_owner: self.owner}), encoding="utf-8")
+
+        self.assertEqual(memory.verify_store(self.root), [])
+        loaded = memory.load(self.root, new_owner)
+        self.assertEqual(loaded["owner"], new_owner)
+        self.assertEqual(loaded["revision"], 1)
+        self.assertEqual(loaded["changed"], [])
+
+        # Edit tracked file in renamed folder -> detected cleanly via load()
+        (new_dir / "index.html").write_text("<h1>v2</h1>", encoding="utf-8")
+        loaded_changed = memory.load(self.root, new_owner)
+        self.assertEqual(loaded_changed["changed"], ["index.html"])
+
+        # recent() maps old historical owner -> new active name
+        rows = memory.recent(self.root)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["owner"], new_owner)
+
+        # save() under new name continues chain as revision 2
+        meta2 = memory.save(
+            self.root,
+            new_owner,
+            {**self.data, "revision": 1, "done": "After rename"},
+        )
+        self.assertEqual(meta2["revision"], 2)
+        self.assertEqual(meta2["owner"], new_owner)
+        self.assertEqual(meta2["files"], ["index.html"])
+        self.assertEqual(memory.verify_store(self.root), [])
+
+        # Forbid merging two separate existing histories
+        memory.save(self.root, self.other, {**self.data, "files": [], "done": "Other history"})
+        bindings_path.write_text(json.dumps({self.other: self.owner}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Cannot combine"):
+            memory.load(self.root, self.other)
+        self.assertTrue(memory.verify_store(self.root))
+
     def test_secret_filter_avoids_plain_english_token_false_positive(self):
         meta = self.save(done="Token: refreshed successfully")
         self.assertEqual(meta["revision"], 1)

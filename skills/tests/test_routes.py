@@ -554,6 +554,33 @@ class SyntheticRoutingTest(unittest.TestCase):
         self.assertEqual(res["status"], "selected")
         self.assertEqual(res["target"], "work")
 
+    def test_z38_local_registry_overlay_in_root_and_env(self):
+        (self.root / "work/vip-client").mkdir(parents=True)
+        _write(
+            self.root / "work/registry.local.md",
+            "| Path | Name | Type | Aliases | Guides | Status |\n"
+            "|---|---|---|---|---|---|\n"
+            "| vip-client | VIP Client | client | vipclient | - | active |\n",
+        )
+        (self.root / "private_env/demo").mkdir(parents=True)
+        _write(self.root / "private_env/AGENTS.md", "Read ../AGENTS.md and registry.md\n")
+        _write(self.root / "private_env/CLAUDE.md", "Read ../AGENTS.md and registry.md\n")
+        _write(
+            self.root / "private_env/registry.md",
+            "| Path | Name | Type | Aliases | Guides | Status |\n"
+            "|---|---|---|---|---|---|\n"
+            "| demo | Private Demo | project | privdemo | - | active |\n",
+        )
+        _write(
+            self.root / "registry.local.md",
+            "| Environment | Purpose | Triggers |\n"
+            "|---|---|---|\n"
+            "| private_env | Private local env | privenv |\n",
+        )
+        cat = Catalog(self.root)
+        self.assertEqual(cat.route("vipclient", self.root)["target"], "work/vip-client")
+        self.assertEqual(cat.route("privdemo", self.root)["target"], "private_env/demo")
+
 
 if __name__ == "__main__":
     unittest.main()

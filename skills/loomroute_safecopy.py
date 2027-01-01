@@ -239,12 +239,48 @@ def _copy_file_synced(src: Path, dst: Path) -> None:
 def _publish_staging(staging: Path, dst: Path, is_file: bool) -> None:
     if _is_link_or_junction(dst) or dst.exists():
         raise ValueError(f"Destination appeared concurrently (refusing to overwrite): {dst}")
-    if is_file and os.name != "nt":
+    if os.name == "nt":
+        # Windows rename refuses an existing file or directory atomically
+        staging.rename(dst)
+        return
+    if is_file:
         # Atomic non-overwriting file publish on POSIX
         os.link(staging, dst)
         staging.unlink()
+        return
+    # Atomic non-overwriting directory publish on Linux/macOS (refuses even an empty target dir — Z04)
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    src_b = os.fsencode(staging)
+    dst_b = os.fsencode(dst)
+    if sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        fn = libc.renameat2
+        fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        fn.restype = ctypes.c_int
+        res = fn(-100, src_b, -100, dst_b, 1)  # AT_FDCWD=-100, RENAME_NOREPLACE=1
+    elif sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        fn = libc.renamex_np
+        fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+        fn.restype = ctypes.c_int
+        res = fn(src_b, dst_b, 4)  # RENAME_EXCL=4
     else:
-        staging.rename(dst)
+        raise OSError("No exclusive non-overwriting directory rename available on this platform. Source preserved.")
+    if res != 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err), str(dst))
+
+
+def _backup_is_independent(backup: Path, expected: TreeInventory) -> bool:
+    """Verify backup matches full source AND contains no hardlinks sharing inodes with originals (K01)."""
+    bak_full = scan_tree(backup, exclude_sensitive=False)
+    if not _inventories_match(bak_full, expected):
+        return False
+    for rel in expected.files:
+        item = backup / rel if rel else backup
+        if item.lstat().st_nlink != 1:
+            return False
+    return True
 
 
 def verify_backup(src: Path, backup: Path) -> bool:
@@ -262,8 +298,7 @@ def verify_backup(src: Path, backup: Path) -> bool:
     if src_res.is_file() != bak_res.is_file():
         return False
     src_full = scan_tree(src_res, exclude_sensitive=False)
-    bak_full = scan_tree(bak_res, exclude_sensitive=False)
-    return _inventories_match(src_full, bak_full)
+    return _backup_is_independent(bak_res, src_full)
 
 
 def safe_copy(src: Path, dst: Path, *, exclude_sensitive: bool = True) -> dict:
@@ -341,14 +376,15 @@ def _verify_and_remove_source(
     if not _inventories_match(final_src_full, before_full):
         raise ValueError("Source changed (including excluded files) before deletion. Refusing to delete source.")
 
-    # 2. Re-verify FULL independent backup right before deletion
+    # 2. Re-verify FULL independent backup (no hardlinks) right before deletion
     if _is_link_or_junction(bak_res) or not bak_res.exists():
         raise ValueError("Backup disappeared before deletion. Refusing to delete source.")
     if bak_res.is_file() != src_res.is_file():
         raise ValueError("Backup object type changed before deletion. Refusing to delete source.")
-    final_bak_full = scan_tree(bak_res, exclude_sensitive=False)
-    if not _inventories_match(final_bak_full, final_src_full):
-        raise ValueError("Backup no longer matches full source before deletion. Refusing to delete source.")
+    if not _backup_is_independent(bak_res, final_src_full):
+        raise ValueError(
+            "Backup no longer matches full source (or contains hardlinked files) before deletion. Refusing to delete source."
+        )
 
     # 3. Re-verify destination copy matches non-excluded source set
     if _is_link_or_junction(dst_res) or not dst_res.exists():
@@ -384,10 +420,9 @@ def safe_move(
     before_full = scan_tree(src_res, exclude_sensitive=False)
     before_copy = scan_tree(src_res, exclude_sensitive=exclude_sensitive)
 
-    bak_full = scan_tree(bak_res, exclude_sensitive=False)
-    if not _inventories_match(bak_full, before_full):
+    if not _backup_is_independent(bak_res, before_full):
         raise ValueError(
-            "Backup verification failed (missing, incomplete, or mismatched). Refusing to copy or delete source."
+            "Backup verification failed (missing, incomplete, hardlinked, or mismatched). Refusing to copy or delete source."
         )
 
     result = safe_copy(src_res, dst_res, exclude_sensitive=exclude_sensitive)

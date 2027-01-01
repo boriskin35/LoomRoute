@@ -49,11 +49,11 @@ Checkpoints are stored locally in `individual/logs/Active_Projects/loomroute-v1/
 - `resume` (`load(..., recover=True)`) finalizes confirmed interrupted transactions under lock and reports `"recovered": true`.
 
 ### Renaming or Retiring a Project Folder
-Because handoff keys are derived from the registered owner path, renaming `work/A` to `work/B` starts `work/B` at `revision: 0` (LoomRoute never guesses history across different names). Before renaming or retiring a project:
+Because handoff keys are derived from the registered owner path, renaming `work/A` to `work/B` starts `work/B` at `revision: 0` unless you create an explicit rename binding:
 1. Back up `individual/logs/Active_Projects/loomroute-v1/` outside the workspace.
-2. Run `resume "work/A"` to read the last summary you want to carry over.
-3. Rename the folder and update `work/registry.md`.
-4. Start `work/B` with a fresh `checkpoint` (`revision: 0`) referencing the prior summary, and move or archive the retired `work/A` checkpoint folder/head if `lint` flags `Unknown owner: work/A`.
+2. Rename `work/A` to `work/B` and update `work/registry.md` (or `work/registry.local.md`).
+3. **Option A — Keep continuous history (`owner-bindings.json`):** Add `{"work/B": "work/A"}` to `individual/logs/Active_Projects/loomroute-v1/owner-bindings.json`. `resume "work/B"`, `checkpoint "work/B"`, `recent`, and `lint` will follow the original revision chain seamlessly (combining two separate existing histories is strictly forbidden).
+4. **Option B — Start fresh:** Run `resume "work/A"` before renaming, start `work/B` with a fresh `checkpoint` (`revision: 0`) referencing the prior summary, and archive the retired `work/A` checkpoint folder/head if `lint` flags `Unknown owner: work/A`.
 
 ### Durability, Migration & Known Limits
 - **Failure isolation:** Corruption or an interrupted write for Owner A affects only Owner A; other owners remain readable and writable.

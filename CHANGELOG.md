@@ -5,6 +5,30 @@ All notable changes to the LoomRoute project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.3] - 2027-01-01
+
+### Fixed
+- **Verified copy/move & backup hardening (`skills/loomroute_safecopy.py`, `skills/safe-copy.md`, `skills/archive-task.md`, `skills/pre-flight-guard.md`):**
+  - Enforced strict 3-way disjointness (`src`, `dst`, `backup`) via full path resolution + `is_relative_to`/`samefile` before creating any folders, and rejected hardlinked backups (`st_nlink != 1`) before copying and before deletion
+  - Added strict `onerror` traversal failure reporting on unreadable subdirectories and checked Windows reserved names on raw path segments before normalization
+  - Added `kind` (`file`/`dir`) distinction to `TreeInventory` so single-file copy/rename works cleanly and file vs 1-file-dir never collide
+  - Published copies via sibling staging with atomic non-overwriting publish (`rename` on Windows, `os.link` for POSIX files, `renameat2(RENAME_NOREPLACE)` on Linux, `renamex_np(RENAME_EXCL)` on macOS)
+  - Added two-step `verify-delete` CLI completion and triple pre-delete re-verification of the **full** source (including excluded `.env`/`.git`), **full** independent backup, and destination copy
+- **Handoff memory OS locking, recovery & cross-platform keys (`skills/loomroute_memory.py`, `skills/memory.md`):**
+  - Replaced wall-clock lock stealing with OS kernel locks (`msvcrt.locking` on Windows, `fcntl.flock` on POSIX) paired with per-key in-process locks
+  - Handled interrupted `.txn` cleanup after `.head` was already written and pinned legacy v2.0.0 revisions before upgrading to v2 chains
+  - Enforced strictly read-only inspection (`load(..., recover=False)`) in `loomroute_lint.py` and `plan_launch()`, synchronized concurrent snapshot reads, validated owner/key identity in `.head`/`.txn`, and refused unsafe `.heads.jsonl` migration when any history is missing or corrupt
+  - Standardized canonical POSIX-slash owner keys across Windows/macOS/Linux (with pre-v2.0.3 Windows backslash fallback), added optional rename bindings (`owner-bindings.json`, forbidding history merges), returned tracked `files` in `checkpoint` output, and surfaced readable owner names alongside keys in error diagnostics
+- **Routing, local registries, validator & CLI launchers (`skills/loomroute.py`, `skills/loomroute_lint.py`, `skills/start.*`, `skills/lint.*`):**
+  - Checked conflicting environment triggers and named environments before active-folder fallback, enforced 3-pass order-independent registry loading, deepest-parent refinements, independent disambiguations, Markdown backtick/quoted path extraction, and isolated `product`/`training`/`template` protection
+  - Added optional gitignored `registry.local.md` overlays (root and per-environment) and ignored `**/brief.md`, `**/checks.md`, and all non-template files/subdirs in `individual/01_Core_Context/`
+  - Validated Python 3.13+ upfront in `start.*`/`lint.*`, rejected unknown/conflicting flags, rejected duplicate JSON keys in agent configs, stripped UTF-8 BOM from `skills/start.ps1` (pure ASCII), and continued independent `lint` checks when `Catalog` fails
+  - Added `onerror` reporting to `loomroute_lint.py` directory walking, eliminated redundant double-reading of checkpoint revisions during `audit()`, and turned root OS junk files (`.DS_Store`, `Thumbs.db`, `Desktop.ini`) into non-blocking `WARNING` notices
+- **Docs, templates, tags & CI (`README*.md`, `docs/*.md`, `skills/*.md`, `templates/*.md`, `.github/`):**
+  - Aligned `code-review.md` (read-only audit by default), `eotod.md`, `deploy-surge.md`, `deploy-vercel.md`, `archive-task.md`, `method-karpati.md`, and `METHOD_KARPATI*.md` on scope transitions, deploy-before-archive ordering, and unified `checks.template.md` (`pass` / `fail` / `skipped` + `Notes`)
+  - Standardized all functional templates and skills in clean English, aligned `example-note.md` and `note-capture.md` with `tag-vocabulary.md`, and switched project logs to collision-free full owner slugs (`work__client__site.md`)
+  - Refactored `test_agents.py` and `test_lint.py` to use minimal synthetic workspaces without copying user files, fixed `test_routes.py` `R02` table placement, and added a dedicated GitHub Actions YAML validation job in `.github/workflows/ci.yml`
+
 ## [2.0.2] - 2027-01-01
 
 ### Fixed
@@ -116,6 +140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Basic routing mechanism
 - Work and Individual environment separation
 
+[2.0.3]: https://github.com/boriskin35/LoomRoute/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/boriskin35/LoomRoute/compare/v2.0.0...v2.0.2
 [2.0.0]: https://github.com/boriskin35/LoomRoute/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/boriskin35/LoomRoute/compare/v1.0.0...v1.1.0

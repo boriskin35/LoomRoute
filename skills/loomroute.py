@@ -203,49 +203,68 @@ class Catalog:
         self.choices: dict[str, list[str]] = {}
 
         root_reg = local(self.root, "registry.md")
+        root_local_reg = local(self.root, "registry.local.md")
+        root_files = [root_reg] + ([root_local_reg] if root_local_reg.exists() else [])
         pending_refinements: list[tuple[str, str, list[str], str, Path, int]] = []
         pending_choices: list[tuple[str, list[str], list[str], Path, int]] = []
 
-        # Pass 1: Read root registry and collect all environment tables (order-independent, Z18)
-        for header, header_lineno, rows in parse_tables(root_reg):
-            if header not in ROOT_HEADERS:
-                raise ValueError(
-                    f"{root_reg}:{header_lineno} — root registry.md header must be "
-                    "Environment | Purpose | Triggers"
-                )
-            for row, lineno in rows:
-                env, _label, hints = row
-                if not re.fullmatch(r"[a-z][a-z0-9_-]*", env) or env in self.env or env in SYSTEM_DIRS:
-                    raise ValueError(f"{root_reg}:{lineno} — invalid environment name: {env}")
-                self.env[env] = [env] + split(hints)
+        import loomroute_memory
 
-                env_registry = local(self.root, f"{env}/registry.md")
-                has_main_table = False
-                for env_header, env_hlineno, env_rows in parse_tables(env_registry):
-                    if env_header in ENTRY_HEADERS:
-                        has_main_table = True
-                        for cells, row_lineno in env_rows:
-                            self.register(env, *cells, source_loc=f"{env_registry}:{row_lineno}")
-                    elif env_header in REFINEMENT_HEADERS:
-                        for cells, row_lineno in env_rows:
-                            parent, words, child = cells
-                            pending_refinements.append(
-                                (env, f"{env}/{parent}", split(words), f"{env}/{child}", env_registry, row_lineno)
-                            )
-                    elif env_header in DISAMBIGUATION_HEADERS:
-                        for cells, row_lineno in env_rows:
-                            words, options = cells
-                            pending_choices.append(
-                                (env, split(words), [f"{env}/{o}" for o in split(options)], env_registry, row_lineno)
-                            )
-                    else:
-                        raise ValueError(
-                            f"{env_registry}:{env_hlineno} — unexpected table header {list(env_header)}"
-                        )
-                if not has_main_table:
+        # Pass 1: Read root registry (+ optional gitignored registry.local.md) and collect all environment tables (Z18, Z38)
+        for reg_file in root_files:
+            has_root_table = False
+            for header, header_lineno, rows in parse_tables(reg_file):
+                if header not in ROOT_HEADERS:
                     raise ValueError(
-                        f"{env_registry} — missing main registry table (Path | Name | Type | Aliases | Guides | Status)"
+                        f"{reg_file}:{header_lineno} — root {reg_file.name} header must be "
+                        "Environment | Purpose | Triggers"
                     )
+                has_root_table = True
+                for row, lineno in rows:
+                    env, _label, hints = row
+                    if not re.fullmatch(r"[a-z][a-z0-9_-]*", env) or env in self.env or env in SYSTEM_DIRS:
+                        raise ValueError(f"{reg_file}:{lineno} — invalid environment name: {env}")
+                    try:
+                        loomroute_memory._relative(env)
+                    except ValueError as exc:
+                        raise ValueError(
+                            f"{reg_file}:{lineno} — environment name '{env}' is reserved by handoff memory rules"
+                        ) from exc
+                    self.env[env] = [env] + split(hints)
+
+                    env_registry = local(self.root, f"{env}/registry.md")
+                    env_local_registry = local(self.root, f"{env}/registry.local.md")
+                    env_files = [env_registry] + ([env_local_registry] if env_local_registry.exists() else [])
+                    has_main_table = False
+                    for env_file in env_files:
+                        for env_header, env_hlineno, env_rows in parse_tables(env_file):
+                            if env_header in ENTRY_HEADERS:
+                                if env_file == env_registry:
+                                    has_main_table = True
+                                for cells, row_lineno in env_rows:
+                                    self.register(env, *cells, source_loc=f"{env_file}:{row_lineno}")
+                            elif env_header in REFINEMENT_HEADERS:
+                                for cells, row_lineno in env_rows:
+                                    parent, words, child = cells
+                                    pending_refinements.append(
+                                        (env, f"{env}/{parent}", split(words), f"{env}/{child}", env_file, row_lineno)
+                                    )
+                            elif env_header in DISAMBIGUATION_HEADERS:
+                                for cells, row_lineno in env_rows:
+                                    words, options = cells
+                                    pending_choices.append(
+                                        (env, split(words), [f"{env}/{o}" for o in split(options)], env_file, row_lineno)
+                                    )
+                            else:
+                                raise ValueError(
+                                    f"{env_file}:{env_hlineno} — unexpected table header {list(env_header)}"
+                                )
+                    if not has_main_table:
+                        raise ValueError(
+                            f"{env_registry} — missing main registry table (Path | Name | Type | Aliases | Guides | Status)"
+                        )
+            if reg_file == root_reg and not has_root_table:
+                raise ValueError(f"{root_reg}:1 — missing main root registry table (Environment | Purpose | Triggers)")
 
         if not self.env:
             raise ValueError(f"{root_reg}: must register at least one environment.")
