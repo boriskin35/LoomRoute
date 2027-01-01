@@ -39,8 +39,9 @@ If your change alters user-facing behavior, commands, or setup steps, please upd
 
 ## Reporting Issues & Proposing Features
 
-- Use the [Bug Report](https://github.com/boriskin35/LoomRoute/issues/new?template=bug_report.yml) form for bugs and include your OS, Python version, agent/editor, and `lint -Full` output.
-- Use the [Feature Request](https://github.com/boriskin35/LoomRoute/issues/new?template=feature_request.yml) form for new ideas so we can align on scope before writing code.
+- Use the [Bug Report](https://github.com/boriskin35/LoomRoute/issues/new?template=bug_report.md) template for bugs and include your OS, Python version, agent/editor, and `lint -Full` output.
+- Use the [Feature Request](https://github.com/boriskin35/LoomRoute/issues/new?template=feature_request.md) template for new ideas so we can align on scope before writing code.
+- Use the [Accessibility Issue](https://github.com/boriskin35/LoomRoute/issues/new?template=accessibility.md) template to report accessibility barriers (see [ACCESSIBILITY.md](./ACCESSIBILITY.md)).
 
 ## Pull Request Process
 
