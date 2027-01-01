@@ -285,8 +285,6 @@ class SyntheticRoutingTest(unittest.TestCase):
             cat.owner("work/acme/web/spec.md")
 
     def test_r02_explicit_paths_preserve_case_unicode_and_spaces(self):
-        import os
-
         (self.root / "work/AppCase").mkdir(parents=True)
         (self.root / "work/Проект").mkdir(parents=True)
         (self.root / "work/My Space App").mkdir(parents=True)
@@ -305,20 +303,208 @@ class SyntheticRoutingTest(unittest.TestCase):
         self.assertEqual(cat.route("inspect work/AppCase", self.root)["target"], "work/AppCase")
         self.assertEqual(cat.route("work/Проект", self.root)["target"], "work/Проект")
         self.assertEqual(cat.route('open "work/My Space App"', self.root)["target"], "work/My Space App")
-        if os.name != "nt":
-            # On POSIX, wrong-cased explicit path must NOT silently select work/AppCase
-            self.assertEqual(cat.route("inspect work/appcase", self.root)["status"], "clarify")
-            # Separate AppCase and appcase folders on Linux must not mix
-            (self.root / "work/appcase").mkdir(parents=True)
-            reg.write_text(
-                reg.read_text(encoding="utf-8")
-                + "| appcase | Lower Case App | project | lowerapp | - | active |\n",
-                encoding="utf-8",
-            )
-            cat2 = Catalog(self.root)
-            self.assertEqual(cat2.route("work/AppCase", self.root)["target"], "work/AppCase")
-            self.assertEqual(cat2.route("work/appcase", self.root)["target"], "work/appcase")
-            self.assertEqual(cat2.route("appcase", self.root)["status"], "clarify")
+
+    def test_k09_r02_case_sensitive_filesystem_separates_appcase_and_appcase_lower(self):
+        import os
+
+        # Detect whether the temp filesystem is genuinely case-sensitive (works on Linux & case-sensitive macOS)
+        probe = self.root / "CaseProbeDir"
+        probe.mkdir()
+        is_case_sensitive = (os.name != "nt") and not (self.root / "caseprobedir").exists()
+        probe.rmdir()
+        if not is_case_sensitive:
+            self.skipTest("Filesystem is case-insensitive")
+
+        (self.root / "work/AppCase").mkdir(parents=True)
+        (self.root / "work/appcase").mkdir(parents=True)
+        reg = self.root / "work/registry.md"
+        reg.write_text(
+            reg.read_text(encoding="utf-8").replace(
+                "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |",
+                "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |\n"
+                "| AppCase | Case App | project | caseapp | - | active |\n"
+                "| appcase | Lower Case App | project | lowerapp | - | active |",
+            ),
+            encoding="utf-8",
+        )
+        cat = Catalog(self.root)
+        self.assertEqual(cat.route("work/AppCase", self.root)["target"], "work/AppCase")
+        self.assertEqual(cat.route("work/appcase", self.root)["target"], "work/appcase")
+        self.assertEqual(cat.route("appcase", self.root)["status"], "clarify")
+        self.assertEqual(cat.route("inspect work/APPCASE", self.root)["status"], "clarify")
+
+    def test_k08_conflicting_environment_triggers_and_explicit_env_clarify(self):
+        # Add diary/personal/ideas triggers matching default registry.md
+        reg = self.root / "registry.md"
+        reg.write_text(
+            reg.read_text(encoding="utf-8").replace(
+                "| individual | Second Brain | individual, notes |",
+                "| individual | Second Brain | individual, personal, notes, diary, ideas |",
+            ),
+            encoding="utf-8",
+        )
+        cat = Catalog(self.root)
+        for cwd, query in (
+            (self.root / "work/acme/web", "individual diary"),
+            (self.root / "work/acme/web", "personal ideas"),
+            (self.root, "individual work/acme/web"),
+            (self.root / "individual/inbox", "work project"),
+        ):
+            with self.subTest(cwd=cwd.name, query=query):
+                res = cat.route(query, cwd)
+                self.assertEqual(res["status"], "clarify")
+
+    def test_z17_indented_tables_strict_separator_and_required_main_table(self):
+        # 2-space indented Refinements table loads properly
+        reg = self.root / "work/registry.md"
+        reg.write_text(
+            reg.read_text(encoding="utf-8").replace(
+                "| Parent | Keywords | Target |\n|---|---|---|\n| acme | docs, manual, guide | acme/docs |\n| acme | site, web, website | acme/web |",
+                "  | Parent | Keywords | Target |\n  |---|---|---|\n  | acme | docs, manual, guide | acme/docs |\n  | acme | site, web, website | acme/web |",
+            ),
+            encoding="utf-8",
+        )
+        cat = Catalog(self.root)
+        self.assertEqual(cat.route("check acme site", self.root)["target"], "work/acme/web")
+
+        # Single colon ':' separator cell rejected
+        bad_sep = self.root / "work/registry.md"
+        bad_sep.write_text(bad_sep.read_text(encoding="utf-8").replace("|---|---|---|", "|:|:|:|"), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            Catalog(self.root)
+
+        # Env registry with heading only (no Path table) rejected
+        bad_sep.write_text("# Empty work registry\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "missing main registry table"):
+            Catalog(self.root)
+
+    def test_z18_table_order_produces_identical_validation(self):
+        # Disambiguation keyword 'acme' conflicts with Path entry 'acme' regardless of whether Choices is before or after Path
+        reg = self.root / "work/registry.md"
+        with_after = reg.read_text(encoding="utf-8").replace(
+            "| release | acme/web, acme/docs |",
+            "| release | acme/web, acme/docs |\n| acme | acme/web, acme/docs |",
+        )
+        reg.write_text(with_after, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            Catalog(self.root)
+
+        # Now put Disambiguations BEFORE Path table -> MUST still fail identically
+        parts = with_after.split("## Disambiguations")
+        reordered = "## Disambiguations" + parts[1] + "\n" + parts[0]
+        reg.write_text(reordered, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            Catalog(self.root)
+
+    def test_z19_multiple_disambiguations_checked_independently(self):
+        (self.root / "work/a1").mkdir()
+        (self.root / "work/b1").mkdir()
+        (self.root / "work/c1").mkdir()
+        reg = self.root / "work/registry.md"
+        text = reg.read_text(encoding="utf-8").replace(
+            "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |",
+            "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |\n"
+            "| a1 | Alpha One | project | a1 | - | active |\n"
+            "| b1 | Beta One | project | b1 | - | active |\n"
+            "| c1 | Gamma One | project | c1 | - | active |",
+        ).replace(
+            "| release | acme/web, acme/docs |",
+            "| release | a1, b1 |\n| export | b1, c1 |",
+        )
+        reg.write_text(text, encoding="utf-8")
+        cat = Catalog(self.root)
+        # a1 is in release but NOT in export -> MUST clarify
+        self.assertEqual(cat.route("a1 release export", self.root)["status"], "clarify")
+        # b1 is in BOTH release and export -> resolves cleanly
+        self.assertEqual(cat.route("b1 release export", self.root)["target"], "work/b1")
+
+    def test_z20_nested_parent_refinement_and_explicit_parent_conflict(self):
+        (self.root / "work/acme/web/final").mkdir(parents=True)
+        reg = self.root / "work/registry.md"
+        text = reg.read_text(encoding="utf-8").replace(
+            "| acme/web | Acme Website | project | acme web | AGENTS.md | active |",
+            "| acme/web | Acme Website | project | acme web, beta | AGENTS.md | active |\n"
+            "| acme/web/final | Acme Final | project | acme final | - | active |",
+        ).replace(
+            "| acme | site, web, website | acme/web |",
+            "| acme | site, web, website | acme/web |\n| acme/web | contact | acme/web/final |",
+        )
+        reg.write_text(text, encoding="utf-8")
+        cat = Catalog(self.root)
+        self.assertEqual(cat.route("beta contact", self.root)["target"], "work/acme/web/final")
+        # Explicit parent path + child refinement keyword -> clarify both
+        res = cat.route("work/acme site", self.root)
+        self.assertEqual(res["status"], "clarify")
+        self.assertEqual(set(res["choices"]), {"work/acme", "work/acme/web"})
+
+    def test_z21_z22_markdown_backticks_unknown_path_and_quick_note_paths(self):
+        # Z21: Backtick-wrapped unknown path & unknown path + 'loomroute' MUST clarify
+        self.assertEqual(self.catalog.route("check `work/acme/missing`", self.root)["status"], "clarify")
+        self.assertEqual(self.catalog.route("loomroute work/acme/missing", self.root)["status"], "clarify")
+
+        # Z22: Quick note to explicit section path preserves reference; unknown path clarifies
+        (self.root / "work/tasks").mkdir()
+        reg = self.root / "work/registry.md"
+        reg.write_text(
+            reg.read_text(encoding="utf-8").replace(
+                "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |",
+                "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |\n"
+                "| tasks | Tasks Section | section | todos | - | active |",
+            ),
+            encoding="utf-8",
+        )
+        cat = Catalog(self.root)
+        res_ok = cat.route("note work/tasks follow up", self.root)
+        self.assertEqual(res_ok["status"], "selected")
+        self.assertEqual(res_ok["references"], ["work/tasks"])
+        self.assertEqual(cat.route("note work/doesnotexist idea", self.root)["status"], "clarify")
+
+    def test_z23_z24_z25_z26_reserved_folder_missing_env_guide_isolated_child_and_root_cmds(self):
+        # Z23: Folder named 'keys' rejected at registration (matches memory secret-name guard)
+        (self.root / "work/keys").mkdir()
+        reg = self.root / "work/registry.md"
+        orig_reg = reg.read_text(encoding="utf-8")
+        reg.write_text(
+            orig_reg.replace(
+                "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |",
+                "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |\n"
+                "| keys | Keys App | project | keysapp | - | active |",
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "reserved sensitive segment"):
+            Catalog(self.root)
+        reg.write_text(orig_reg, encoding="utf-8")
+
+        # Z25: Child registered inside isolated product rejected
+        _write(self.root / "work/vendor-kit/code/AGENTS.md", "# hidden\n")
+        reg.write_text(
+            orig_reg.replace(
+                "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |",
+                "| vendor-kit | Vendor Kit | product | vendorkit | - | standalone |\n"
+                "| vendor-kit/code | Vendor Code | project | vcode | AGENTS.md | active |",
+            ),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "isolated"):
+            Catalog(self.root)
+        reg.write_text(orig_reg, encoding="utf-8")
+
+        # Z26: Root system commands & Russian create-environment phrase route to '.'
+        cat = Catalog(self.root)
+        for q in ("troubleshoot", "anti-patterns", "Создай новую среду с названием demo"):
+            with self.subTest(q=q):
+                res = cat.route(q, self.root)
+                self.assertEqual(res["status"], "selected")
+                self.assertEqual(res["owner"], ".")
+
+        # Z24: Missing mandatory work/AGENTS.md fails route/describe
+        agents_file = self.root / "work/AGENTS.md"
+        saved = agents_file.read_text(encoding="utf-8")
+        agents_file.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing guide file"):
+            cat.route("work", self.root)
+        agents_file.write_text(saved, encoding="utf-8")
 
     def test_r03_quick_note_cross_scope_clarifies_with_project_reference(self):
         res = self.catalog.route("note remember edge case", self.root / "work/acme/web")

@@ -32,13 +32,14 @@ Short commands to automate routine workflows. Type a command word directly in ch
 ### Notes
 | Command | Description | Algorithm |
 |---|---|---|
-| `note <text>` | Quickly capture a raw note | Run `./individual/skills/note-capture.md` |
-| `notes` | Show recent captured notes | List contents of `./individual/inbox/` |
+| `note <text>` | Quickly capture a raw note into inbox | Run `./individual/skills/note-capture.md` |
+| `inbox` | Show recent raw incoming notes | List contents of `./individual/inbox/` |
+| `notes` | Browse processed notes in Second Brain | List contents of `./individual/notes/` |
 | `log` | Write a daily log entry | Run `./individual/skills/process-logs.md` |
 
 ## Cross-Agent CLI Commands
 
-Run from the root or any registered project folder using `python -B -X utf8 skills/loomroute.py`:
+Keep your current working directory in the LoomRoute root or the active registered project folder, and invoke the router by its path from the LoomRoute root (`python -B -X utf8 "<root>/skills/loomroute.py"`, or `skills/loomroute.py` when already at the root):
 
 - `route "<query>"` — resolve environment, owner, target, and required `read` chain
 - `recent` — list recent handoff metadata across projects

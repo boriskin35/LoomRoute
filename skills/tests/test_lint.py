@@ -1,15 +1,66 @@
-"""Validator tests for real LoomRoute repo and synthetic broken states."""
+"""Validator tests for real LoomRoute repo (read-only) and minimal synthetic broken states (Z33)."""
 
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from loomroute import ROOT
 import loomroute_lint as lint
+
+
+def _write(path: Path, content: str):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _build_synthetic_workspace(dst: Path) -> Path:
+    """Build a minimal synthetic workspace with zero user notes, backups, .env, or node_modules (Z33)."""
+    shutil.copytree(
+        ROOT / "skills",
+        dst / "skills",
+        ignore=shutil.ignore_patterns("agents.local.json", "__pycache__", "tests"),
+    )
+    for rel in ("AGENTS.md", "CLAUDE.md", "registry.md", "CHANGELOG.md", "LICENSE", ".gitignore", ".gitattributes"):
+        if (ROOT / rel).is_file():
+            shutil.copy2(ROOT / rel, dst / rel)
+    _write(dst / "README.md", "# Synthetic LoomRoute\n")
+    _write(dst / "templates/brief.template.md", "# Brief\n")
+    _write(dst / "templates/brief-lite.template.md", "# Brief Lite\n")
+    _write(dst / "templates/checks.template.md", "# Checks\n")
+    (dst / "archive").mkdir(exist_ok=True)
+    (dst / "docs").mkdir(exist_ok=True)
+
+    # Minimal work environment
+    _write(dst / "work/AGENTS.md", "# work\n../AGENTS.md registry.md\n")
+    _write(dst / "work/CLAUDE.md", "# work\n../AGENTS.md registry.md\n")
+    _write(dst / "work/registry.md", "| Path | Name | Type | Aliases | Guides | Status |\n|---|---|---|---|---|---|\n")
+    _write(dst / "work/skills/deploy-vercel.md", "# Deploy Vercel\n")
+    _write(dst / "work/skills/deploy-surge.md", "# Deploy Surge\n")
+
+    # Minimal individual environment (matching skills/commands.md references)
+    _write(dst / "individual/AGENTS.md", "# individual\n../AGENTS.md registry.md\n")
+    _write(dst / "individual/CLAUDE.md", "# individual\n../AGENTS.md registry.md\n")
+    _write(
+        dst / "individual/registry.md",
+        "| Path | Name | Type | Aliases | Guides | Status |\n|---|---|---|---|---|---|\n"
+        "| inbox | Inbox | section | inbox | ./skills/note-capture.md | active |\n"
+        "| notes | Notes | section | notes | ./skills/tag-vocabulary.md | active |\n"
+        "| logs | Logs | section | logs | ./skills/process-logs.md | active |\n",
+    )
+    (dst / "individual/inbox").mkdir(parents=True)
+    (dst / "individual/notes").mkdir(parents=True)
+    (dst / "individual/logs/Active_Projects").mkdir(parents=True)
+    _write(dst / "individual/skills/note-capture.md", "# Note Capture\n")
+    _write(dst / "individual/skills/tag-vocabulary.md", "# Tag Vocabulary\n")
+    _write(dst / "individual/skills/process-logs.md", "# Process Logs\n")
+    return dst
 
 
 class LintTest(unittest.TestCase):
@@ -19,13 +70,7 @@ class LintTest(unittest.TestCase):
     def _copy_workspace(self) -> Path:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        dst = Path(temp.name).resolve() / "lr"
-        shutil.copytree(
-            ROOT,
-            dst,
-            ignore=shutil.ignore_patterns(".git", "__pycache__", "agents.local.json", "loomroute-v1"),
-        )
-        return dst
+        return _build_synthetic_workspace(Path(temp.name).resolve() / "lr")
 
     def test_detects_stray_root_file(self):
         ws = self._copy_workspace()
@@ -38,6 +83,17 @@ class LintTest(unittest.TestCase):
         (ws / "work/unlisted-app").mkdir()
         errors = lint.audit(ws)
         self.assertTrue(any("Unregistered folder: work/unlisted-app" in e for e in errors))
+
+    def test_z24_detects_unregistered_client_guide(self):
+        ws = self._copy_workspace()
+        _write(ws / "work/acme/AGENTS.md", "# Client constraints\n")
+        reg = ws / "work/registry.md"
+        reg.write_text(
+            reg.read_text(encoding="utf-8") + "| acme | Acme | client | acme | - | active |\n",
+            encoding="utf-8",
+        )
+        errors = lint.audit(ws)
+        self.assertTrue(any("Unregistered client guide: work/acme/AGENTS.md" in e for e in errors))
 
     def test_detects_obsolete_xml_compliance_tag(self):
         ws = self._copy_workspace()
@@ -97,13 +153,11 @@ class LintTest(unittest.TestCase):
         memory.save(ws, ".", {**base_payload, "revision": 1, "done": "Saved v2"})
         self.assertEqual(lint.audit(ws), [])
 
-        # Corrupt revision 1 while revision 2 is intact
         rev1_state = next((ws / "individual/logs/Active_Projects/loomroute-v1").rglob("000000000001/state.json"))
         orig = rev1_state.read_bytes()
         rev1_state.write_text("{broken", encoding="utf-8")
         self.assertTrue(any("Corrupted" in e for e in lint.audit(ws)))
 
-        # Restore revision 1, then simulate silent rollback by removing revision 2
         rev1_state.write_bytes(orig)
         self.assertEqual(lint.audit(ws), [])
         rev2_dir = next(
@@ -113,9 +167,6 @@ class LintTest(unittest.TestCase):
         self.assertTrue(any("Corrupted" in e for e in lint.audit(ws)))
 
     def test_detects_external_and_broken_symlinks_without_crashing(self):
-        import os
-        import subprocess
-
         ws = self._copy_workspace()
         outside = ws.parent / "outside-secret.md"
         outside.write_text("outside", encoding="utf-8")
@@ -132,7 +183,6 @@ class LintTest(unittest.TestCase):
             if os.name != "nt":
                 raise
 
-        # On Windows without Developer Mode, test NTFS directory junctions (no elevation needed)
         outside_dir = ws.parent / "outside-dir"
         outside_dir.mkdir()
         (outside_dir / "secret.md").write_text("outside", encoding="utf-8")
@@ -146,8 +196,6 @@ class LintTest(unittest.TestCase):
         self.assertTrue(any("ext-junction" in e for e in errors))
 
     def test_l01_invalid_utf8_in_core_files_reports_clean_error_without_traceback(self):
-        import subprocess
-
         for rel in (
             "CLAUDE.md",
             "work/AGENTS.md",
@@ -161,11 +209,9 @@ class LintTest(unittest.TestCase):
                 target.write_bytes(b"\xff\xfeinvalid-utf8")
                 errors = lint.audit(ws)
                 self.assertTrue(any(rel in e for e in errors), f"Expected diagnostic for {rel}, got {errors}")
-                # Restore and confirm clean pass again
                 target.write_bytes(orig)
                 self.assertEqual(lint.audit(ws), [])
 
-        # Verify CLI exits non-zero cleanly without traceback on corrupted root CLAUDE.md
         ws = self._copy_workspace()
         (ws / "CLAUDE.md").write_bytes(b"\xff\xfeinvalid")
         proc = subprocess.run(
@@ -190,9 +236,32 @@ class LintTest(unittest.TestCase):
         errors = lint.audit(ws)
         self.assertTrue(any("unexpected table header" in e for e in errors))
 
+    def test_z34_unreadable_directory_reported_as_incomplete_scan(self):
+        ws = self._copy_workspace()
+        priv = ws / "docs/private"
+        _write(priv / "bad.md", "ok")
+        real_walk = os.walk
+
+        def walk_err(top, *args, **kwargs):
+            onerror = kwargs.get("onerror")
+            if Path(top).resolve() == ws.resolve() and onerror is not None:
+                onerror(PermissionError(13, "Permission denied", str(priv)))
+            yield from real_walk(top, *args, **kwargs)
+
+        with patch.object(os, "walk", side_effect=walk_err):
+            errors = lint.audit(ws)
+        self.assertTrue(any("Incomplete scan" in e and "docs/private" in e for e in errors))
+
+    def test_z36_registry_error_still_runs_independent_checks_and_includes_filename(self):
+        ws = self._copy_workspace()
+        (ws / "work/registry.md").write_bytes(b"\xff\xfeinvalid")
+        (ws / "skills/agents.json").write_text('{"agents": {}}', encoding="utf-8")
+        errors = lint.audit(ws)
+        self.assertTrue(any("registry.md" in e for e in errors))
+        self.assertTrue(any("Incomplete audit" in e for e in errors))
+        self.assertTrue(any("Invalid agent configuration" in e for e in errors))
+
     def test_z10_z12_lint_and_launch_are_readonly_and_file_at_heads_gives_clean_error(self):
-        import subprocess
-        from unittest.mock import patch
         import loomroute
         import loomroute_memory as memory
 
@@ -213,13 +282,11 @@ class LintTest(unittest.TestCase):
             }
 
         before = snap()
-        # Neither lint nor plan_launch may mutate store files or remove .txn
         self.assertTrue(lint.audit(ws))
         with self.assertRaises(ValueError):
             loomroute.plan_launch(ws, ws / "work", None)
         self.assertEqual(snap(), before)
 
-        # Z12: File instead of _heads directory -> CLI exits 1 with diagnostic, no traceback
         shutil.rmtree(base / "_heads")
         (base / "_heads").write_text("file instead of dir", encoding="utf-8")
         proc = subprocess.run(

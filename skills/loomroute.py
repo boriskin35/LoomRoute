@@ -18,6 +18,12 @@ AGENT_PROFILE_KEYS = {"label", "command", "args", "mode", "note"}
 SUPPORTED_AGENT_SCHEMA = 1
 MAX_STDIN_BYTES = 2_000_000
 
+# Mirrors loomroute_memory._SECRET_NAME so incompatible project folder names fail at registration (Z23)
+_MEMORY_RESERVED_SEGMENT = re.compile(
+    r"(?i)(^\.env(?:\.|$)|^\.git$|^\.ssh$|^\.aws$|^\.netrc$|^\.npmrc$|^id_(?:rsa|ed25519|ecdsa)"
+    r"|(?:^|[-_.])(?:secret[s]?|credentials?|tokens?|passwords?|keys?)(?:[-_.]|$)|\.(?:pem|pfx|p12)$)"
+)
+
 ROOT_HEADERS = {
     ("Environment", "Purpose", "Triggers"),
     ("Среда", "Назначение", "Общие слова"),
@@ -53,11 +59,15 @@ def split(cell: str) -> list[str]:
     return [s.strip() for s in cell.split(",") if s.strip() and s.strip() != "-"]
 
 
+def _is_separator_cell(cell: str) -> bool:
+    return bool(re.fullmatch(r":?-{3,}:?", cell))
+
+
 def parse_tables(path: Path):
     """Parse Markdown tables outside fenced code blocks and HTML comments.
 
-    Yields (header_tuple, header_lineno, rows) for EVERY table, including empty tables
-    with zero data rows, and enforces a valid separator row immediately after every header.
+    Supports up to 3 leading spaces before '|' (Z17), enforces strict separator cells
+    (':?-{3,}:?'), yields empty tables for header validation, and includes file/line context.
     """
     header: tuple[str, ...] | None = None
     header_lineno = 0
@@ -79,7 +89,12 @@ def parse_tables(path: Path):
             return out
         return None
 
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"{path}: unable to read UTF-8 registry ({exc})") from exc
+
+    for lineno, raw in enumerate(lines, 1):
         stripped = raw.strip()
 
         if in_comment:
@@ -103,22 +118,24 @@ def parse_tables(path: Path):
         if in_fence:
             continue
 
-        if not raw.startswith("|"):
+        lstripped = raw.lstrip(" ")
+        indent = len(raw) - len(lstripped)
+        if not lstripped.startswith("|") or indent > 3:
             if (tbl := flush()) is not None:
                 yield tbl
             continue
 
-        cells = [s.strip() for s in raw.strip().strip("|").split("|")]
+        cells = [s.strip() for s in lstripped.strip().strip("|").split("|")]
         if header is None:
             header = tuple(cells)
             header_lineno = lineno
             has_separator = False
             rows = []
         elif not has_separator:
-            if len(cells) == len(header) and all(re.fullmatch("[-:]+", s) for s in cells):
+            if len(cells) == len(header) and all(_is_separator_cell(s) for s in cells):
                 has_separator = True
             else:
-                raise ValueError(f"{path}:{lineno} — expected Markdown table separator row")
+                raise ValueError(f"{path}:{lineno} — expected Markdown table separator row (e.g. |---|---|)")
         elif len(cells) != len(header) or not all(cells):
             raise ValueError(f"{path}:{lineno} — check table columns")
         else:
@@ -159,17 +176,37 @@ def _resolve_guide(env: str, entry_path: str, guide: str, kind: str) -> str:
     return f"{entry_path}/{guide}"
 
 
+def _json_loads_no_duplicates(raw_text: str, filename: str) -> object:
+    """Parse JSON while rejecting duplicate object keys inside the same file (Z32)."""
+
+    def check_pairs(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise ValueError(f"{filename}: duplicate JSON key {k!r}")
+            obj[k] = v
+        return obj
+
+    return json.loads(raw_text, object_pairs_hook=check_pairs)
+
+
 class Catalog:
     def __init__(self, root: Path):
         self.root = Path(root).resolve()
         self.env: dict[str, list[str]] = {}
         self.records: dict[str, dict] = {}
         self.aliases: dict[str, str] = {}
+        self._explicit_aliases: set[str] = set()
         self._auto_aliases: set[str] = set()
+        self._alias_source: dict[str, str] = {}
         self.rules: dict[str, list[tuple[list[str], str]]] = {}
         self.choices: dict[str, list[str]] = {}
 
         root_reg = local(self.root, "registry.md")
+        pending_refinements: list[tuple[str, str, list[str], str, Path, int]] = []
+        pending_choices: list[tuple[str, list[str], list[str], Path, int]] = []
+
+        # Pass 1: Read root registry and collect all environment tables (order-independent, Z18)
         for header, header_lineno, rows in parse_tables(root_reg):
             if header not in ROOT_HEADERS:
                 raise ValueError(
@@ -183,49 +220,101 @@ class Catalog:
                 self.env[env] = [env] + split(hints)
 
                 env_registry = local(self.root, f"{env}/registry.md")
+                has_main_table = False
                 for env_header, env_hlineno, env_rows in parse_tables(env_registry):
-                    if env_header in REFINEMENT_HEADERS:
-                        for cells, _ in env_rows:
+                    if env_header in ENTRY_HEADERS:
+                        has_main_table = True
+                        for cells, row_lineno in env_rows:
+                            self.register(env, *cells, source_loc=f"{env_registry}:{row_lineno}")
+                    elif env_header in REFINEMENT_HEADERS:
+                        for cells, row_lineno in env_rows:
                             parent, words, child = cells
-                            self.rules.setdefault(f"{env}/{parent}", []).append(
-                                (split(words), f"{env}/{child}")
+                            pending_refinements.append(
+                                (env, f"{env}/{parent}", split(words), f"{env}/{child}", env_registry, row_lineno)
                             )
                     elif env_header in DISAMBIGUATION_HEADERS:
-                        for cells, env_lineno in env_rows:
+                        for cells, row_lineno in env_rows:
                             words, options = cells
-                            for w in split(words):
-                                if norm(w) in self.choices:
-                                    raise ValueError(
-                                        f"{env_registry}:{env_lineno} — duplicate disambiguation keyword: {w}"
-                                    )
-                                self.choices[norm(w)] = [f"{env}/{o}" for o in split(options)]
-                    elif env_header in ENTRY_HEADERS:
-                        for cells, _ in env_rows:
-                            self.register(env, *cells)
+                            pending_choices.append(
+                                (env, split(words), [f"{env}/{o}" for o in split(options)], env_registry, row_lineno)
+                            )
                     else:
                         raise ValueError(
                             f"{env_registry}:{env_hlineno} — unexpected table header {list(env_header)}"
                         )
+                if not has_main_table:
+                    raise ValueError(
+                        f"{env_registry} — missing main registry table (Path | Name | Type | Aliases | Guides | Status)"
+                    )
 
         if not self.env:
-            raise ValueError("Root registry.md must register at least one environment.")
+            raise ValueError(f"{root_reg}: must register at least one environment.")
 
-        for parent, rules in self.rules.items():
+        # Pass 2: Enforce isolation for descendants/guides of product/training/template (Z25)
+        isolated_paths = [p for p, rec in self.records.items() if rec["type"] in EXCLUDED]
+        for path, rec in self.records.items():
+            for iso in isolated_paths:
+                if path != iso and path.startswith(iso + "/"):
+                    raise ValueError(
+                        f"Cannot register entry '{path}' inside isolated {self.records[iso]['type']} '{iso}'."
+                    )
+                for guide in rec["read"]:
+                    if under(guide, iso):
+                        raise ValueError(
+                            f"Guide '{guide}' for '{path}' must not point inside isolated entry '{iso}'."
+                        )
+
+        # Pass 3: Apply refinements & disambiguations independent of table order (Z18)
+        for _env, parent, words, target, reg_path, lineno in pending_refinements:
             if parent not in self.records:
-                raise ValueError(f"Unknown refinement parent: {parent}")
-            for _, target in rules:
-                if target not in self.records or not target.startswith(parent + "/"):
-                    raise ValueError(f"Refinement target outside parent: {parent} -> {target}")
+                raise ValueError(f"{reg_path}:{lineno} — unknown refinement parent: {parent}")
+            if target not in self.records or not target.startswith(parent + "/"):
+                raise ValueError(f"{reg_path}:{lineno} — refinement target outside parent: {parent} -> {target}")
+            self.rules.setdefault(parent, []).append((words, target))
 
-        for word, paths in self.choices.items():
-            if word in self.aliases or len(set(paths)) < 2 or not all(p in self.records for p in paths):
-                raise ValueError(f"Invalid disambiguation rule for '{word}'")
+        explicit_choice_words: set[str] = set()
+        for _env, words, paths, reg_path, lineno in pending_choices:
+            for w in words:
+                nw = norm(w)
+                if nw in explicit_choice_words:
+                    raise ValueError(f"{reg_path}:{lineno} — duplicate disambiguation keyword: {w}")
+                if nw in self.aliases:
+                    raise ValueError(
+                        f"{reg_path}:{lineno} — invalid disambiguation rule for '{w}': "
+                        f"conflicts with alias for {self.aliases[nw]}"
+                    )
+                if len(set(paths)) < 2 or not all(p in self.records for p in paths):
+                    raise ValueError(f"{reg_path}:{lineno} — invalid disambiguation rule for '{w}'")
+                explicit_choice_words.add(nw)
+                self.choices[nw] = paths
 
-    def register(self, env: str, rel: str, label: str, kind: str, aliases: str, guides: str, state: str):
+    def register(
+        self,
+        env: str,
+        rel: str,
+        label: str,
+        kind: str,
+        aliases: str,
+        guides: str,
+        state: str,
+        *,
+        source_loc: str = "",
+    ):
+        loc_prefix = f"{source_loc} — " if source_loc else ""
         path = f"{env}/{rel}"
         local(self.root, path)
         if path in self.records or kind not in TYPES or (kind in EXCLUDED and guides != "-"):
-            raise ValueError(f"Invalid entry type, duplicate path, or guides on isolated entry: {path}")
+            raise ValueError(f"{loc_prefix}Invalid entry type, duplicate path, or guides on isolated entry: {path}")
+
+        # Z23: Validate owner-capable directory path segments against handoff memory secret-name policy
+        if kind != "file":
+            for seg in path.split("/"):
+                if _MEMORY_RESERVED_SEGMENT.search(seg):
+                    raise ValueError(
+                        f"{loc_prefix}Entry path '{path}' uses reserved sensitive segment '{seg}' "
+                        "which is rejected by handoff memory. Rename the folder."
+                    )
+
         resolved_guides = [_resolve_guide(env, path, g, kind) for g in split(guides)]
         for g in resolved_guides:
             local(self.root, g)
@@ -234,14 +323,25 @@ class Catalog:
             name=label,
             state=state,
             read=resolved_guides,
+            loc=source_loc,
         )
+
         explicit_terms = split(aliases)
         auto_terms = [label, rel.rsplit("/", 1)[-1]] if kind not in ("section", "template") else []
+
         for term in explicit_terms:
             word = norm(term)
-            if self.aliases.setdefault(word, path) != path:
-                raise ValueError(f"Duplicate alias '{word}' for {path} and {self.aliases[word]}")
+            if word in self.aliases and self.aliases[word] != path:
+                prev_loc = self._alias_source.get(word, "")
+                hint = f" (previously defined at {prev_loc})" if prev_loc else ""
+                raise ValueError(
+                    f"{loc_prefix}Duplicate alias '{word}' for {path} and {self.aliases[word]}{hint}"
+                )
+            self.aliases[word] = path
+            self._explicit_aliases.add(word)
             self._auto_aliases.discard(word)
+            self._alias_source[word] = source_loc or path
+
         for term in auto_terms:
             word = norm(term)
             if word in self.choices:
@@ -252,15 +352,18 @@ class Catalog:
             if existing is None:
                 self.aliases[word] = path
                 self._auto_aliases.add(word)
+                self._alias_source[word] = source_loc or path
             elif existing != path:
                 if word in self._auto_aliases:
-                    # Auto-derived folder/label names that differ only by case (e.g. App vs app on Linux)
-                    # become an explicit disambiguation instead of mixing projects.
                     del self.aliases[word]
                     self._auto_aliases.discard(word)
                     self.choices[word] = [existing, path]
                 else:
-                    raise ValueError(f"Duplicate alias '{word}' for {path} and {existing}")
+                    prev_loc = self._alias_source.get(word, "")
+                    hint = f" (previously defined at {prev_loc})" if prev_loc else ""
+                    raise ValueError(
+                        f"{loc_prefix}Duplicate alias '{word}' for {path} and {existing}{hint}"
+                    )
 
     def target_owner(self, target: str) -> str:
         """Resolve the directory owner for any target (files inherit nearest registered parent directory)."""
@@ -316,30 +419,28 @@ class Catalog:
         for key in sorted(self.records, key=len, reverse=True):
             if self.records[key]["type"] != "file" and under(rel_key, _path_key(key)):
                 return key
-        # Folder holding registered file entry(ies) without an enclosing registered project
         if any(
             self.records[p]["type"] == "file" and under(_path_key(p), rel_key)
             for p in self.records
         ):
             return parts[0]
-        # Unregistered folder inside an environment
         return None
 
     def _extract_explicit_paths(self, raw_query: str) -> tuple[list[str], list[str]]:
-        """Extract explicit paths from the raw query BEFORE casefolding to preserve OS path case."""
+        """Extract explicit paths from raw query BEFORE casefolding, supporting quotes and Markdown backticks (Z21)."""
         record_by_key = {_path_key(p): p for p in self.records}
         env_by_key = {_path_key(e): e for e in self.env}
 
-        # Collect quoted phrases (supporting spaces in paths) and unquoted tokens containing / or \
         candidates: list[str] = []
-        remainder = raw_query
-        for m in re.finditer(r"""(["'])(.+?)\1""", raw_query):
+        # 1. Backtick-wrapped and quote-wrapped spans (may contain spaces)
+        for m in re.finditer(r"""(`|["'])(.+?)\1""", raw_query):
             val = m.group(2).strip().replace("\\", "/")
             if "/" in val:
                 candidates.append(val)
-        remainder = re.sub(r"""(["'])(.+?)\1""", " ", remainder)
+        remainder = re.sub(r"""(`|["'])(.+?)\1""", " ", raw_query)
+        # 2. Unquoted whitespace-separated tokens
         for tok in remainder.split():
-            cleaned = tok.strip(".,;:!?()[]<>\"'").replace("\\", "/")
+            cleaned = tok.strip(".,;:!?()[]<>\"'`").replace("\\", "/")
             if "/" in cleaned:
                 candidates.append(cleaned)
 
@@ -359,7 +460,6 @@ class Catalog:
             else:
                 unknown_envs.append(env_by_key[top_key])
 
-        # Prefer most specific explicit paths if one is a prefix of another
         explicit = [p for p in unique(matched) if not any(other.startswith(p + "/") for other in matched)]
         return explicit, unique(unknown_envs)
 
@@ -400,10 +500,10 @@ class Catalog:
         if prefs.is_file():
             read.append("individual/01_Core_Context/communication-preferences.md")
 
+        # Z24: Environment AGENTS.md, CLAUDE.md, and registry.md are mandatory when routing into an environment
         if env != ".":
             for env_file in (f"{env}/AGENTS.md", f"{env}/CLAUDE.md", f"{env}/registry.md"):
-                if (self.root / env_file).is_file():
-                    read.append(env_file)
+                read.append(env_file)
 
         # Inherit registered guides from parent entries (outermost -> innermost)
         if target != ".":
@@ -459,6 +559,22 @@ class Catalog:
             return self.clarify([target, active], message=scope_message, refs=refs)
         return self.describe(target, refs=refs)
 
+    def _strip_explicit_paths(self, raw_query: str) -> str:
+        """Remove explicit env/... path tokens before checking standalone environment triggers."""
+        env_keys = {_path_key(e) for e in self.env}
+        cleaned = re.sub(
+            r"""(`|["'])(.+?)\1""",
+            lambda m: " " if "/" in m.group(2).replace("\\", "/") and _path_key(m.group(2).replace("\\", "/").strip("/").split("/", 1)[0]) in env_keys else m.group(0),
+            raw_query,
+        )
+        out_tokens = []
+        for tok in cleaned.split():
+            cand = tok.strip(".,;:!?()[]<>\"'`").replace("\\", "/").strip("/")
+            if "/" in cand and _path_key(cand.split("/", 1)[0]) in env_keys:
+                continue
+            out_tokens.append(tok)
+        return norm(" ".join(out_tokens))
+
     def route(self, query: str, cwd: Path) -> dict:
         q = norm(query)
         active = self.active(cwd)
@@ -469,7 +585,7 @@ class Catalog:
         if active == "." and Path(cwd).resolve() != self.root and not q:
             return self._finalize(active, ".")
 
-        # Quick note capture shortcut -> individual/inbox (respects unified in_scope())
+        # Quick note capture shortcut -> individual/inbox (Z22: resolve explicit paths in subject first)
         note = re.match(
             r"^(?:note\b|capture\s+note\b|save\s+(?:a\s+)?(?:note|idea|thought)\b|"
             r"заметка\s+(?:про|о|для)\b|(?:запиши|сохрани|добавь|запомни)\s+(?:себе\s+)?"
@@ -477,12 +593,37 @@ class Catalog:
             q,
         )
         if note and q not in self.aliases and "individual/inbox" in self.records:
-            subject = query[note.end() :].strip()
-            refs = [p for p in hits if not p.startswith("individual/")]
-            if refs and subject:
-                resolved = self.route(subject, self.root)
-                if resolved.get("target") in self.records:
-                    refs = [resolved["target"]]
+            # Extract raw subject preserving original case for explicit path resolution
+            raw_note = re.match(
+                r"^\s*(?:note\b|capture\s+note\b|save\s+(?:a\s+)?(?:note|idea|thought)\b|"
+                r"заметка\s+(?:про|о|для)\b|(?:запиши|сохрани|добавь|запомни)\s+(?:себе\s+)?"
+                r"(?:идею|мысль|мысли|заметку)\b)",
+                query,
+                flags=re.IGNORECASE,
+            )
+            raw_subject = query[raw_note.end() :].strip() if raw_note else ""
+            subj_explicit, subj_unknown_envs = self._extract_explicit_paths(raw_subject)
+            if subj_unknown_envs:
+                return self.clarify(
+                    subj_unknown_envs,
+                    message="Note subject contains an unrecognized or wrong-cased path; clarify before saving.",
+                )
+            refs: list[str] = []
+            if subj_explicit:
+                refs = [p for p in subj_explicit if not p.startswith("individual/")]
+            elif raw_subject:
+                subj_hits = [p for p in self.lookup(norm(raw_subject)) if not p.startswith("individual/")]
+                if subj_hits:
+                    resolved = self.route(raw_subject, self.root)
+                    if resolved.get("status") == "clarify":
+                        return self.clarify(
+                            resolved.get("choices", []),
+                            message="Note subject matches multiple projects; clarify which project to reference.",
+                        )
+                    if resolved.get("target") in self.records and not resolved["target"].startswith("individual/"):
+                        refs = [resolved["target"]]
+                    else:
+                        refs = subj_hits
             if not refs and active != "." and not active.startswith("individual"):
                 refs = [active]
             return self._finalize(
@@ -496,10 +637,16 @@ class Catalog:
                 ),
             )
 
+        # Explicit path extraction BEFORE root-command shortcuts (Z21: unknown path beats generic 'loomroute')
+        explicit, unknown_envs = self._extract_explicit_paths(query)
+        if unknown_envs:
+            return self.clarify(unknown_envs)
+
         if q in ("log", "logs") and "individual/logs" in self.records:
             return self._finalize(active, "individual/logs")
 
-        if (
+        # Root/system commands (Z26: align troubleshoot, anti-patterns, create-environment phrases)
+        if not explicit and (
             q
             in (
                 "loomroute",
@@ -514,44 +661,60 @@ class Catalog:
                 "lint",
                 "audit",
                 "help",
+                "troubleshoot",
+                "anti-patterns",
+                "antipatterns",
             )
             or has(q, "skills/loomroute.py")
-            or (has(q, "loomroute") and not hits)
+            or (
+                not hits
+                and (
+                    has(q, "loomroute")
+                    or has(q, "new environment")
+                    or has(q, "create environment")
+                    or has(q, "новая среда")
+                    or has(q, "новую среду")
+                    or has(q, "создай среду")
+                )
+            )
         ):
             return self._finalize(active, ".")
 
         if q in self.env and q not in self.aliases:
             return self._finalize(active, q)
 
-        # Explicit path extraction preserves raw case/Unicode before casefolding (LR-007)
-        explicit, unknown_envs = self._extract_explicit_paths(query)
-        if unknown_envs:
-            return self.clarify(unknown_envs)
-
         explicit_env = [e for e in self.env if q.startswith(e + "/") or q.startswith(e + " ")]
+
+        # K08: Detect explicit environment names mentioned outside explicit paths (e.g. "individual work/one")
+        q_without_paths = self._strip_explicit_paths(query)
+        named_envs = [e for e in self.env if has(q_without_paths, e)]
 
         if explicit:
             extra = [h for h in hits if not any(under(p, h) or under(h, p) for p in explicit)]
-            if extra or len(explicit) > 1:
-                return self.clarify(explicit + extra)
+            explicit_top_envs = {p.split("/")[0] for p in explicit}
+            conflicting_envs = [e for e in named_envs if e not in explicit_top_envs]
+            if extra or len(explicit) > 1 or conflicting_envs:
+                return self.clarify(explicit + extra + conflicting_envs)
             hits = explicit
         elif explicit_env and q.startswith(explicit_env[0] + "/"):
             return self.clarify(explicit_env)
 
-        # Ambiguous keywords from registry disambiguation tables
-        ambiguous = unique(p for w, options in self.choices.items() if has(q, w) for p in options)
+        # Per-keyword disambiguation groups (Z19: check EACH triggered keyword independently)
+        ambiguous_groups = [options for w, options in self.choices.items() if has(q, w)]
+        ambiguous = unique(p for group in ambiguous_groups for p in group)
 
-        if explicit_env and not explicit:
-            outside = [p for p in hits if p.split("/")[0] not in explicit_env]
+        if named_envs and not explicit:
+            outside = [p for p in hits if p.split("/")[0] not in named_envs]
             if outside:
-                return self.clarify(explicit_env + outside)
+                return self.clarify(named_envs + outside)
 
-        # Do not let an unrelated alias silently override a registered disambiguation keyword
-        if hits and ambiguous:
-            if not all(any(under(h, opt) for opt in ambiguous) for h in hits):
-                return self.clarify(unique(hits + ambiguous))
+        # Z19: Every triggered disambiguation keyword must be compatible with hits
+        if hits and ambiguous_groups:
+            for group in ambiguous_groups:
+                if not all(any(under(h, opt) for opt in group) for h in hits):
+                    return self.clarify(unique(hits + ambiguous))
 
-        # Refinement rules for matched parent entries (whether parent or child alias matched)
+        # Refinement rules for matched parent entries (Z20: pick deepest matching parent; check explicit parent conflict)
         if hits:
             matched_parents = unique(
                 parent
@@ -559,12 +722,16 @@ class Catalog:
                 for parent in self.rules
                 if under(h, parent)
             )
-            if len(matched_parents) == 1 and all(under(h, matched_parents[0]) for h in hits):
-                parent = matched_parents[0]
+            deepest_parent = max(matched_parents, key=len) if matched_parents else None
+            if deepest_parent is not None and all(under(h, deepest_parent) for h in hits):
+                parent = deepest_parent
                 sub = [p for p in hits if p != parent and p.startswith(parent + "/")]
                 refinements = unique(
                     dest for words, dest in self.rules[parent] if any(has(q, w) for w in words)
                 )
+                if explicit and explicit == [parent] and refinements:
+                    # Explicit parent path + child refinement keyword -> clarify both (Z20)
+                    return self.clarify(unique([parent] + refinements))
                 candidates = sub if explicit else unique(sub + refinements)
                 if len(candidates) > 1:
                     return self.clarify(candidates)
@@ -581,15 +748,25 @@ class Catalog:
             if active not in ambiguous:
                 return self.clarify(ambiguous)
             target = active
-        elif active != "." and (active in self.records or not q or q in ("continue", "resume", "продолжаем")):
-            target = active
         else:
-            matches = [env for env, words in self.env.items() if any(has(q, w) for w in words)]
-            if not matches and active in self.env:
-                matches = [active]
-            if len(matches) != 1:
-                return self.clarify(matches or list(self.env))
-            target = matches[0]
+            # K08: Check environment triggers BEFORE falling back to active folder
+            is_continue = not q or q in ("continue", "resume", "продолжаем")
+            env_matches = [] if is_continue else [
+                env for env, words in self.env.items() if any(has(q, w) for w in words)
+            ]
+            active_env = active.split("/")[0] if active != "." else "."
+            conflicting_env_matches = [e for e in env_matches if e != active_env]
+
+            if active != "." and conflicting_env_matches:
+                return self.clarify(unique(conflicting_env_matches + [active]))
+            if active != "." and (active in self.records or is_continue):
+                target = active
+            else:
+                if not env_matches and active in self.env:
+                    env_matches = [active]
+                if len(env_matches) != 1:
+                    return self.clarify(env_matches or list(self.env))
+                target = env_matches[0]
 
         return self._finalize(active, target)
 
@@ -599,7 +776,7 @@ class Catalog:
 # ---------------------------------------------------------------------------
 
 
-def _validate_agent_file(raw: object, filename: str) -> dict:
+def _validate_agent_file(raw: object, filename: str, *, require_non_empty: bool = False) -> dict:
     if not isinstance(raw, dict) or not isinstance(raw.get("agents"), dict):
         raise ValueError(f"{filename} must contain an 'agents' object.")
     if "schemaVersion" in raw:
@@ -608,6 +785,8 @@ def _validate_agent_file(raw: object, filename: str) -> dict:
             raise ValueError(
                 f"{filename}: unsupported schemaVersion {ver!r} (expected {SUPPORTED_AGENT_SCHEMA})."
             )
+    if require_non_empty and not raw["agents"]:
+        raise ValueError(f"{filename}: built-in 'agents' object must not be empty.")
     return raw["agents"]
 
 
@@ -651,7 +830,9 @@ def load_agents(root: Path) -> dict[str, dict]:
     """Load built-in skills/agents.json merged with optional user skills/agents.local.json."""
     base_path = local(root, "skills/agents.json")
     base_agents = _validate_agent_file(
-        json.loads(base_path.read_text(encoding="utf-8-sig")), "skills/agents.json"
+        _json_loads_no_duplicates(base_path.read_text(encoding="utf-8-sig"), "skills/agents.json"),
+        "skills/agents.json",
+        require_non_empty=True,
     )
     merged: dict[str, dict] = {}
     for name, cfg in base_agents.items():
@@ -663,7 +844,10 @@ def load_agents(root: Path) -> dict[str, dict]:
     if local_path.exists():
         local(root, "skills/agents.local.json")
         extra_agents = _validate_agent_file(
-            json.loads(local_path.read_text(encoding="utf-8-sig")), "skills/agents.local.json"
+            _json_loads_no_duplicates(
+                local_path.read_text(encoding="utf-8-sig"), "skills/agents.local.json"
+            ),
+            "skills/agents.local.json",
         )
         for name, cfg in extra_agents.items():
             profile = _validate_agent_profile(name, cfg)
@@ -695,7 +879,7 @@ def list_agents(root: Path) -> list[dict]:
 
 
 def plan_launch(root: Path, cwd: Path, agent_name: str | None = None) -> dict:
-    """Build a launch plan for start.ps1 / start.sh or universal prompt printing."""
+    """Build a read-only launch plan for start.ps1 / start.sh or universal prompt printing."""
     catalog = Catalog(root)
     resolved_cwd = Path(cwd).resolve()
     active = catalog.active(resolved_cwd)
@@ -704,6 +888,9 @@ def plan_launch(root: Path, cwd: Path, agent_name: str | None = None) -> dict:
             "Current folder is outside LoomRoute or unregistered. "
             "Register it in its environment's registry.md or run from the LoomRoute root."
         )
+
+    # Z24: Verify mandatory guides exist for the active owner before building a launch plan
+    catalog.describe(active)
 
     owner = active
     import loomroute_memory
@@ -714,17 +901,18 @@ def plan_launch(root: Path, cwd: Path, agent_name: str | None = None) -> dict:
 
     entry = str(catalog.root / "AGENTS.md")
     router = str(catalog.root / "skills" / "loomroute.py")
+    py_exe = sys.executable or "python"
     if owner == ".":
         prompt = (
             f"LoomRoute. Read {entry} first. You are at the LoomRoute root (owner '.'). "
-            f"Use `python -B -X utf8 \"{router}\" route \"<task>\"` when the user gives a task, "
+            f'Use `"{py_exe}" -B -X utf8 "{router}" route "<task>"` when the user gives a task, '
             "or `resume '.'` for root workspace work. Report the scope briefly and wait for instructions. "
             "Read-only until asked."
         )
     else:
         prompt = (
             f"LoomRoute. Read {entry} first. Resolve the current folder via "
-            f"`python -B -X utf8 \"{router}\" route`. Run `resume` for the selected owner. "
+            f'`"{py_exe}" -B -X utf8 "{router}" route`. Run `resume` for the selected owner. '
             "Report the scope briefly and wait for instructions. Read-only until asked."
         )
 
@@ -816,7 +1004,7 @@ def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         answer = run(ROOT, args)
-    except (OSError, ValueError, TypeError) as exc:
+    except (OSError, TimeoutError, ValueError, TypeError) as exc:
         error = {"error": str(exc)}
         if notes := getattr(exc, "__notes__", None):
             error["details"] = notes

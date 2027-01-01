@@ -100,12 +100,12 @@ LoomRoute не привязан к одному сервису. Подключе
 ### Как добавить свой проект в `work/`
 
 1. Создай папку проекта, например `work/my-app/`.
-2. Добавь строку в таблицу `work/registry.md`:
+2. Добавь строку сразу под строкой-разделителем `|---|---|---|---|---|---|` в `work/registry.md` (без пустой строки; пока в проекте нет своего файла `AGENTS.md`, ставь `-` в колонке `Guides`):
 
 ```markdown
 | Path | Name | Type | Aliases | Guides | Status |
 |---|---|---|---|---|---|
-| my-app | My App | project | myapp, дашборд | AGENTS.md | active |
+| my-app | My App | project | myapp, дашборд | - | active |
 ```
 
 - **Path** — путь относительно `work/`.

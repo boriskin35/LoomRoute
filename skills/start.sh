@@ -6,9 +6,28 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROUTER="$SCRIPT_DIR/loomroute.py"
-PYTHON="${PYTHON:-python3}"
-if ! "$PYTHON" -c "import sys" >/dev/null 2>&1; then
-    PYTHON="python"
+
+find_python313() {
+    local candidates=()
+    if [[ -n "${PYTHON:-}" ]]; then
+        candidates=("$PYTHON")
+    else
+        candidates=(python3.13 python3 python)
+    fi
+    for cand in "${candidates[@]}"; do
+        if command -v "$cand" >/dev/null 2>&1; then
+            if "$cand" -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 13) else 1)" >/dev/null 2>&1; then
+                echo "$cand"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+if ! PYTHON="$(find_python313)"; then
+    echo "Error: LoomRoute requires Python 3.13 or newer. Set PYTHON=/path/to/python3.13 or install Python 3.13+." >&2
+    exit 1
 fi
 
 MODE="run"
@@ -18,10 +37,18 @@ AGENT=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --list|-l)
+            if [[ "$MODE" != "run" ]]; then
+                echo "Error: conflicting flags (--list cannot be combined with --print)." >&2
+                exit 2
+            fi
             MODE="list"
             shift
             ;;
         --print|-p)
+            if [[ "$MODE" != "run" ]]; then
+                echo "Error: conflicting flags (--print cannot be combined with --list)." >&2
+                exit 2
+            fi
             MODE="print"
             shift
             ;;
@@ -33,10 +60,18 @@ while [[ $# -gt 0 ]]; do
             echo "Usage:"
             echo "  $0 <agent> [--check]   Launch a configured CLI agent"
             echo "  $0 --list              Show installed and configured agents"
-            echo "  $0 --print             Print universal prompt for any agent"
+            echo "  $0 --print [--check]   Print universal prompt for any agent"
             exit 0
             ;;
+        -*)
+            echo "Error: unknown option '$1'. Run $0 --help for usage." >&2
+            exit 2
+            ;;
         *)
+            if [[ -n "$AGENT" ]]; then
+                echo "Error: multiple agent names provided ('$AGENT' and '$1'). Specify only one agent." >&2
+                exit 2
+            fi
             AGENT="$1"
             shift
             ;;
@@ -44,10 +79,22 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ "$MODE" == "list" ]]; then
+    if [[ -n "$AGENT" || "$CHECK" -eq 1 ]]; then
+        echo "Error: --list cannot be combined with an agent name or --check." >&2
+        exit 2
+    fi
     "$PYTHON" -B -X utf8 -c '
 import json, subprocess, sys
-out = subprocess.check_output([sys.executable, "-B", "-X", "utf8", sys.argv[1], "agents"], text=True)
-items = json.loads(out)
+proc = subprocess.run([sys.executable, "-B", "-X", "utf8", sys.argv[1], "agents"], capture_output=True, text=True)
+if proc.returncode != 0:
+    msg = (proc.stdout or proc.stderr).strip()
+    try:
+        err = json.loads(msg).get("error", msg)
+    except Exception:
+        err = msg
+    print(f"Error: {err}", file=sys.stderr)
+    sys.exit(proc.returncode)
+items = json.loads(proc.stdout)
 print("Configured LoomRoute CLI agents (skills/agents.json + skills/agents.local.json):")
 for i in items:
     status = "[OK]" if i["installed"] else "[not found]"
@@ -59,16 +106,28 @@ for i in items:
 fi
 
 if [[ "$MODE" == "print" ]]; then
+    if [[ -n "$AGENT" ]]; then
+        echo "Error: --print cannot be combined with an agent name ('$AGENT')." >&2
+        exit 2
+    fi
     if [[ "$CHECK" -eq 1 ]]; then
         exec "$PYTHON" -B -X utf8 "$ROUTER" launch --print
     fi
     "$PYTHON" -B -X utf8 -c '
 import json, subprocess, sys
-out = subprocess.check_output([sys.executable, "-B", "-X", "utf8", sys.argv[1], "launch", "--print"], text=True)
-plan = json.loads(out)
+proc = subprocess.run([sys.executable, "-B", "-X", "utf8", sys.argv[1], "launch", "--print"], capture_output=True, text=True)
+if proc.returncode != 0:
+    msg = (proc.stdout or proc.stderr).strip()
+    try:
+        err = json.loads(msg).get("error", msg)
+    except Exception:
+        err = msg
+    print(f"Error: {err}", file=sys.stderr)
+    sys.exit(proc.returncode)
+plan = json.loads(proc.stdout)
 owner, rev = plan["owner"], plan["revision"]
 print(f"LoomRoute | {owner} | revision {rev}\n")
-print("Paste this into any AI agent chat (IDE, CLI, or web):")
+print("Paste this into any AI agent chat (requires local folder and terminal access):")
 print(plan["prompt"])
 ' "$ROUTER"
     exit 0
@@ -88,7 +147,12 @@ import json, os, subprocess, sys
 router, agent = sys.argv[1], sys.argv[2]
 proc = subprocess.run([sys.executable, "-B", "-X", "utf8", router, "launch", agent], capture_output=True, text=True)
 if proc.returncode != 0:
-    print(proc.stdout or proc.stderr, file=sys.stderr)
+    msg = (proc.stdout or proc.stderr).strip()
+    try:
+        err = json.loads(msg).get("error", msg)
+    except Exception:
+        err = msg
+    print(f"Error: {err}", file=sys.stderr)
     sys.exit(proc.returncode)
 plan = json.loads(proc.stdout)
 if not plan["installed"]:

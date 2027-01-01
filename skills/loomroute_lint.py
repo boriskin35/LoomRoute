@@ -77,11 +77,21 @@ def _read_text_safe(root: Path, rel: str, problems: list[str]) -> str | None:
 
 
 def _safe_walk_markdown(root: Path, problems: list[str]) -> list[Path]:
-    """Walk workspace without following symlinks or junctions; report any link found."""
+    """Walk workspace without following symlinks/junctions; report ANY unreadable directory (Z34)."""
     md_files: list[Path] = []
     skip_dirs = {".git", "node_modules", "__pycache__"}
 
-    for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+    def on_walk_error(err: OSError) -> None:
+        target = err.filename or str(err)
+        try:
+            rel_err = Path(target).resolve().relative_to(root.resolve()).as_posix()
+        except (OSError, ValueError):
+            rel_err = str(target)
+        problems.append(f"Incomplete scan — unable to read directory {rel_err}: {err.strerror or err}")
+
+    for dirpath, dirnames, filenames in os.walk(
+        root, topdown=True, followlinks=False, onerror=on_walk_error
+    ):
         current = Path(dirpath)
         kept_dirs: list[str] = []
         for d in sorted(dirnames):
@@ -127,11 +137,13 @@ def audit(root: Path) -> list[str]:
         if item.is_file() and item.name not in ALLOWED_ROOT_FILES:
             problems.append(f"Unexpected file in root: {item.name}")
 
-    # 2. Load catalog & agent profiles (catch encoding/parse/IO failures cleanly)
+    # 2. Load catalog & agent profiles independently (Z36: continue independent checks if catalog fails)
+    catalog: Catalog | None = None
     try:
         catalog = Catalog(root)
     except (OSError, UnicodeDecodeError, ValueError, TypeError) as exc:
-        return list(dict.fromkeys(problems + [str(exc)]))
+        problems.append(str(exc))
+        problems.append("Incomplete audit: catalog-dependent checks were skipped due to registry error.")
 
     try:
         load_agents(root)
@@ -150,6 +162,7 @@ def audit(root: Path) -> list[str]:
         return None
 
     def check_unregistered_children(rel: str, ignore=()):
+        assert catalog is not None
         base = require(rel, folder=True)
         if not base:
             return
@@ -168,18 +181,11 @@ def audit(root: Path) -> list[str]:
             if not any(under(key, child) for key in catalog.records):
                 problems.append(f"Unregistered folder: {child}")
 
-    # 3. Root directories must be either system folders or registered environments
-    for p in root_items:
-        if _is_link_or_junction(p):
-            continue
-        if p.is_dir() and not p.name.startswith(".") and p.name not in (SYSTEM_DIRS | set(catalog.env)):
-            problems.append(f"Unregistered root environment folder: {p.name}")
-
-    # 4. Core files
+    # 3. Core files (independent of catalog)
     for name in REQUIRED_CORE_FILES:
         require(name)
 
-    # 5. Root CLAUDE.md constraints
+    # 4. Root CLAUDE.md constraints (independent of catalog)
     raw_root_claude = _read_text_safe(root, "CLAUDE.md", problems)
     if raw_root_claude is not None:
         lines = raw_root_claude.splitlines()
@@ -189,54 +195,62 @@ def audit(root: Path) -> list[str]:
             if sec not in raw_root_claude:
                 problems.append(f"Root CLAUDE.md missing section '{sec}'")
 
-    # 6. Environments
-    for env in catalog.env:
-        for file_name in ("AGENTS.md", "CLAUDE.md", "registry.md"):
-            rel_path = f"{env}/{file_name}"
-            p = require(rel_path)
-            if p and file_name != "registry.md":
-                text = _read_text_safe(root, rel_path, problems)
-                if text is not None:
-                    if len(text.splitlines()) > 70:
-                        problems.append(f"{rel_path} exceeds 70 lines")
-                    if "../AGENTS.md" not in text or "registry.md" not in text:
-                        problems.append(f"Missing root/registry pointer in {rel_path}")
-        check_unregistered_children(env, ignore=("skills",))
+    # 5-8. Catalog-dependent checks (environments, entries, aliases, disambiguations)
+    if catalog is not None:
+        for p in root_items:
+            if _is_link_or_junction(p):
+                continue
+            if p.is_dir() and not p.name.startswith(".") and p.name not in (SYSTEM_DIRS | set(catalog.env)):
+                problems.append(f"Unregistered root environment folder: {p.name}")
 
-    # 7. Registered entries
-    for key, item in catalog.records.items():
-        is_dir = item["type"] != "file"
-        base = require(key, folder=is_dir)
-        for guide in item["read"]:
-            require(guide)
-        if base and is_dir:
-            if item["type"] in ("tool", "project"):
-                for guide in ("AGENTS.md", "CLAUDE.md"):
-                    if (base / guide).is_file() and f"{key}/{guide}" not in item["read"]:
-                        problems.append(f"Unregistered project guide: {key}/{guide}")
+        for env in catalog.env:
+            for file_name in ("AGENTS.md", "CLAUDE.md", "registry.md"):
+                rel_path = f"{env}/{file_name}"
+                p = require(rel_path)
+                if p and file_name != "registry.md":
+                    text = _read_text_safe(root, rel_path, problems)
+                    if text is not None:
+                        if len(text.splitlines()) > 70:
+                            problems.append(f"{rel_path} exceeds 70 lines")
+                        if "../AGENTS.md" not in text or "registry.md" not in text:
+                            problems.append(f"Missing root/registry pointer in {rel_path}")
+            check_unregistered_children(env, ignore=("skills",))
+
+        for key, item in catalog.records.items():
+            is_dir = item["type"] != "file"
+            base = require(key, folder=is_dir)
+            for guide in item["read"]:
+                require(guide)
+            if base and is_dir:
+                # Z24: Check unregistered local guides for project, tool, AND client entries
+                if item["type"] in ("tool", "project", "client"):
+                    for guide in ("AGENTS.md", "CLAUDE.md"):
+                        if (base / guide).is_file() and f"{key}/{guide}" not in item["read"]:
+                            problems.append(f"Unregistered {item['type']} guide: {key}/{guide}")
+                try:
+                    if catalog.active(base) != key:
+                        problems.append(f"Active folder mismatch for {key}")
+                except (OSError, ValueError) as exc:
+                    problems.append(str(exc))
+
+        for word, path in catalog.aliases.items():
             try:
-                if catalog.active(base) != key:
-                    problems.append(f"Active folder mismatch for {key}")
+                got = catalog.route(word, root)
+                if got.get("target") != path:
+                    problems.append(
+                        f"Alias routing mismatch: '{word}' -> expected {path}, got {got.get('target')}"
+                    )
             except (OSError, ValueError) as exc:
                 problems.append(str(exc))
 
-    # 8. Alias and disambiguation routing checks
-    for word, path in catalog.aliases.items():
-        try:
-            got = catalog.route(word, root)
-            if got.get("target") != path:
-                problems.append(f"Alias routing mismatch: '{word}' -> expected {path}, got {got.get('target')}")
-        except (OSError, ValueError) as exc:
-            problems.append(str(exc))
+        for word, targets in catalog.choices.items():
+            try:
+                if set(catalog.route(word, root).get("choices", [])) != set(targets):
+                    problems.append(f"Disambiguation mismatch for '{word}'")
+            except (OSError, ValueError) as exc:
+                problems.append(str(exc))
 
-    for word, targets in catalog.choices.items():
-        try:
-            if set(catalog.route(word, root).get("choices", [])) != set(targets):
-                problems.append(f"Disambiguation mismatch for '{word}'")
-        except (OSError, ValueError) as exc:
-            problems.append(str(exc))
-
-    # 9. Safe Markdown traversal: UTF-8, no BOM, no obsolete XML compliance tags, no symlinks
+    # 9. Safe Markdown traversal: UTF-8, no BOM, no obsolete XML compliance tags, no symlinks, no skipped dirs
     for md in _safe_walk_markdown(root, problems):
         rel = md.relative_to(root).as_posix()
         text = _read_text_safe(root, rel, problems)
@@ -271,15 +285,16 @@ def audit(root: Path) -> list[str]:
         problems.extend(loomroute_memory.verify_store(root))
     except (OSError, TimeoutError, ValueError) as exc:
         problems.append(str(exc))
-    try:
-        for meta in loomroute_memory.recent(root):
-            if "error" in meta:
-                problems.append(meta["error"])
-                continue
-            owner = catalog.owner(meta["owner"])
-            loomroute_memory.load(root, owner, recover=False)
-    except (OSError, TimeoutError, ValueError) as exc:
-        problems.append(str(exc))
+    if catalog is not None:
+        try:
+            for meta in loomroute_memory.recent(root):
+                if "error" in meta:
+                    problems.append(meta["error"])
+                    continue
+                owner = catalog.owner(meta["owner"])
+                loomroute_memory.load(root, owner, recover=False)
+        except (OSError, TimeoutError, ValueError) as exc:
+            problems.append(str(exc))
 
     return list(dict.fromkeys(problems))
 

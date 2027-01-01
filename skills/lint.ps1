@@ -6,6 +6,20 @@ param([switch]$Full)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
+function Resolve-Python313 {
+    $candidates = @()
+    if ($env:PYTHON) { $candidates += $env:PYTHON }
+    foreach ($name in @('python3.13.exe', 'python.exe', 'python')) {
+        $cmd = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd) { $candidates += $cmd.Source }
+    }
+    foreach ($cand in ($candidates | Select-Object -Unique)) {
+        & $cand -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 13) else 1)" 2>$null
+        if ($LASTEXITCODE -eq 0) { return $cand }
+    }
+    throw "LoomRoute requires Python 3.13 or newer. Install Python 3.13+ or set PYTHON."
+}
+
 Write-Host "=== LoomRoute Lint ==="
 Write-Host "Workspace: $root"
 Write-Host ""
@@ -13,11 +27,7 @@ Write-Host ""
 $previousEncoding = [Console]::OutputEncoding
 try {
     [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-    $pythonCmd = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $pythonCmd) {
-        $pythonCmd = Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1
-    }
-    $python = $pythonCmd.Source
+    $python = Resolve-Python313
 
     Write-Host "[1/2] Validating structure, registries, guides, agents, and handoff memory..."
     & $python -B -X utf8 (Join-Path $PSScriptRoot 'loomroute_lint.py')

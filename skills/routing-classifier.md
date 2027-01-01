@@ -4,7 +4,7 @@
 Determine the exact environment and owner before editing files or running commands.
 
 ## Algorithm
-Run `python -B -X utf8 skills/loomroute.py route "<short summary>"` from the current working directory.
+Keep your current working directory in the active project (or root) and run `python -B -X utf8 "<root>/skills/loomroute.py" route "<short summary>"` (from the LoomRoute root, `<root>/skills/loomroute.py` shortens to `skills/loomroute.py`).
 
 1. **Determine intent:** Quick ideas or notes about a project route to `individual/inbox` with a reference to the project. Edits to a project route to that project folder. For a metadata overview of recent work, run `recent`.
 2. **Resolve exact match:** The router matches explicit paths, aliases, and parent refinement rules from `registry.md` and each environment's `registry.md`. Longest non-overlapping matches win; row order never sets priority.

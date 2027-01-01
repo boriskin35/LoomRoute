@@ -100,12 +100,12 @@ LoomRoute ships with two clean default environments:
 ### Adding a Project to `work/`
 
 1. Create your project folder, e.g. `work/my-app/`.
-2. Add a row to `work/registry.md`:
+2. Add a row directly under the separator row in `work/registry.md` (with no blank line between the separator and your row; use `-` in `Guides` until you create a local `AGENTS.md`):
 
 ```markdown
 | Path | Name | Type | Aliases | Guides | Status |
 |---|---|---|---|---|---|
-| my-app | My App | project | myapp, dashboard | AGENTS.md | active |
+| my-app | My App | project | myapp, dashboard | - | active |
 ```
 
 - **Path:** relative to `work/`.
