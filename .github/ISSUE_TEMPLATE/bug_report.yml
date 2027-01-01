@@ -1,0 +1,70 @@
+name: Bug Report
+description: Report a bug in LoomRoute scripts, routing, handoff memory, or documentation.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please fill in the details below so we can reproduce and fix it quickly.
+        **Do not paste API keys, passwords, or private client data.**
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+      placeholder: Example: Running `loomroute.py route` from a nested folder returned an error instead of selecting the project.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands or steps to reproduce the issue.
+      placeholder: |
+        1. Run `python -B -X utf8 skills/loomroute.py ...`
+        2. Observe ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows (PowerShell 5.1)
+        - Windows (PowerShell 7+)
+        - macOS
+        - Linux
+        - WSL
+    validations:
+      required: true
+
+  - type: input
+    id: python_version
+    attributes:
+      label: Python version
+      description: Output of `python --version` (LoomRoute requires Python 3.13+).
+      placeholder: "Python 3.13.x"
+    validations:
+      required: true
+
+  - type: input
+    id: agent
+    attributes:
+      label: AI Agent / Editor
+      description: Which CLI agent or editor were you using (if applicable)?
+      placeholder: "Claude Code / Codex / OpenCode / Antigravity / Hermes / VS Code"
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output or `lint -Full` result
+      description: Paste any error messages or the output of `./skills/lint.ps1 -Full` (or `./skills/lint.sh --full`).
+      render: shell
+    validations:
+      required: false
