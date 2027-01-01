@@ -1,21 +1,26 @@
 # Skill: Method Karpati (Work Packets)
 
 ## Purpose
-A structured workflow for executing non-trivial tasks using briefs and verification checklists.
+A structured workflow for executing non-trivial tasks inside any environment using a clear brief (`brief.md`) and a verifiable acceptance checklist (`checks.md`).
 
 ## When to Use
-- The task requires multiple steps.
-- Comprehensive result validation is needed.
-- The user requests a robust implementation.
+- The task requires multiple steps or touches critical logic.
+- Comprehensive result validation is needed before archiving or deploying.
+- The user requests a structured implementation plan.
 
 ## Template Selection
-- **Complex Tasks** (new features, integrations, refactoring): use `./templates/brief.template.md`
-- **Minor Tasks** (tweaks, small bug fixes): use `./templates/brief-lite.template.md`
+- **Complex Tasks** (new features, integrations, refactoring): `./templates/brief.template.md`
+- **Minor Tasks** (tweaks, small bug fixes): `./templates/brief-lite.template.md`
 
 ## Algorithm
-0. **Information Gathering:** Ask the user 3-5 clarifying questions (goals, tech stack, constraints, scope). Do not proceed until you have the answers.
-1. **Vision:** Write a short project vision (1-3 sentences) at the top of the brief.
-2. **Brief:** Create `./work/<project>/brief.md` using the template `./templates/brief.template.md`.
-3. **Checklist:** Create `./work/<project>/checks.md` using the template `./templates/checks.template.md`.
-4. **Validation:** Validate all code changes using the checks list. If a check has a `fail` status, fix the issue until it is `pass`.
-5. **Completion:** Do not declare the task complete or attempt deployment until all items in `checks.md` are marked as `pass`.
+0. **Clarify Missing Details (Only When Needed):** If goals, constraints, target files, or acceptance criteria are ambiguous or missing, ask 1–5 targeted clarifying questions before writing files. If the task is already fully specified, state your assumptions briefly and proceed without artificial blocking questions.
+1. **Brief:** Create `./<env>/<project>/brief.md` (inside the active owner folder) using `./templates/brief.template.md` or `./templates/brief-lite.template.md`, including a concise 1–3 sentence **Vision / Goal**, **Expected Result**, and **Boundaries & Prohibitions**.
+2. **Checklist:** Create `./<env>/<project>/checks.md` using `./templates/checks.template.md` (`ID | Action / Command | Expected Result | Actual Result | Status (pass / fail / skipped) | Notes`).
+3. **Implementation & Verification:** Implement the changes and execute every check in `checks.md`:
+   - Mark `pass` when actual output matches expected output.
+   - Mark `fail` when a check fails, record the cause in `Notes`, fix the issue, and re-run until `pass`.
+   - Mark `skipped` **only** when a check does not apply (for example, platform-specific tests) AND the reason is explicitly written in `Notes` and accepted by the user.
+4. **Deploy (If Requested) & Archive Order:**
+   - Do not declare the task complete, deploy, or archive while any row in `checks.md` is empty or `fail`.
+   - If the task includes deployment (`deploy vercel` / `deploy surge`), complete deployment verification **before** archiving `checks.md` (or pass the archived `checks.md` path explicitly to the deploy skill).
+   - Once finished, archive `brief.md` and `checks.md` using `./skills/archive-task.md`.

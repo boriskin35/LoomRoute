@@ -6,7 +6,7 @@ This folder (`./individual/01_Core_Context/`) stores starter templates (`*.examp
 ## Privacy by Default
 - Only `_README.md` and `*.example.md` templates are tracked in Git.
 - Copy any `*.example.md` file to the matching `*.md` name (for example, `communication-preferences.example.md` -> `communication-preferences.md`) to personalize it.
-- Your personal `.md` files in this folder are ignored by `.gitignore` so personal details are not accidentally committed.
+- All non-template files and nested subdirectories in this folder (including `.md`, `.txt`, and nested folders) are ignored by `.gitignore` so personal details are not accidentally committed. Still review `git status --short` before pushing.
 
 ## Usage (Aligned with Root `AGENTS.md`)
 - `communication-preferences.md` (when created) is automatically included by `loomroute.py` when present.

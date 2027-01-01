@@ -1,22 +1,18 @@
-# Project memory
-_Durable project-level knowledge. Persists across all sessions in this project._
+# Project Memory (Template)
+_Durable personal knowledge for the `individual` environment. Copy this template to `individual/MEMORY.md` (gitignored by default) to personalize it._
 
-## Project context
-_INDIVIDUAL: Second Brain (Второй мозг). Личная база знаний: заметки, идеи, файлы, мысли, рефлексия._
+## Environment Context
+_INDIVIDUAL: Second Brain — personal knowledge base for notes, ideas, reflections, and logs._
 
-- **Роль агента:** Second Brain Curator: Capture → Organize → Distill → Connect → Archive
-- **Пользователь:** [Имя пользователя]
-- **Текущее состояние:** База знаний инициализирована, папки пустые
+- **Agent role:** Second Brain Curator (`Capture -> Organize -> Distill -> Connect -> Archive`)
+- **Owner:** `[Your Name]`
+- **Current state:** Initialized starter template
 
 ## Rules
-- **Строгий контроль режимов (Plan/Build/Compose):** Переход ТОЛЬКО по явной команде пользователя.
-- **Не писать код без запроса.**
-- **Не менять дизайн без обсуждения.**
-- **Брать ответственность за слова.**
-- **Не заявлять о выполнении без проверки.**
+- Follow root `AGENTS.md` read-only defaults until asked to edit.
+- Never store secrets, API keys, or credentials in `MEMORY.md` or handoff checkpoints.
+- Verify outcomes before reporting completion.
 
-## Architecture decisions
-- **Workflow:** Prompt Chaining (Capture → Organize → Distill → Connect → Archive)
-- **Структура:** inbox/ (сырьё) → notes/ (обработанное) → archive/ (архив) | projects/ (активные проекты с brief+checks)
-- **Статусы заметок:** seedling → growing → evergreen
-
+## Architecture Decisions
+- **Workflow:** `inbox/` (raw capture) -> `notes/` (distilled) -> `archive/` (archived) | `projects/` (personal projects with `brief.md` + `checks.md`)
+- **Note statuses:** `seedling` -> `growing` -> `evergreen`

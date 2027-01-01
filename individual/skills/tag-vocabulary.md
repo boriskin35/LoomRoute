@@ -1,70 +1,54 @@
-# Skill: Tag Vocabulary — Словарь тегов
+# Skill: Tag Vocabulary
 
 ## Purpose
-Единая система тегов для заметок в `./individual/`. Обеспечивает консистентность и удобный поиск.
+Consistent YAML frontmatter schema and controlled tag vocabulary for notes and logs inside `./individual/`.
 
-## Обязательные теги (YAML frontmatter)
-
-Каждая заметка в `./individual/notes/` должна содержать:
+## Required Frontmatter Schema (for `./individual/notes/`)
 
 ```yaml
 ---
 date: YYYY-MM-DD
 status: seedling | growing | evergreen
 tags:
-  type: []
-  topic: []
-  priority: []
----
-```
-
-## Оси тегов
-
-### type — Тип заметки
-| Тег | Когда использовать |
-|-----|-------------------|
-| `idea` | Идея, мысль, набросок |
-| `note` | Заметка, выжимка, конспект |
-| `task` | Задача, следующее действие |
-| `meeting` | Запись встречи, транскрипт |
-| `reference` | Ссылка, цитата, вдохновение |
-| `reflection` | Рефлексия, дневниковая запись |
-| `log` | Лог работы, отчёт о процессе |
-
-### topic — Тематика
-| Тег | Когда использовать |
-|-----|-------------------|
-| `clients` | Клиентские проекты |
-| `creative` | Творчество, контент |
-| `tech` | Технологии, код, инструменты |
-| `business` | Бизнес, стратегия, деньги |
-| `health` | Здоровье, спорт, питание |
-| `learning` | Обучение, книги, курсы |
-| `personal` | Личное, семья, отношения |
-
-### priority — Приоритет
-| Тег | Когда использовать |
-|-----|-------------------|
-| `urgent` | Срочно, нужно сделать сегодня |
-| `high` | Важно, сделать на этой неделе |
-| `medium` | Средний приоритет |
-| `low` | Низкий приоритет, когда будет время |
-
-## Пример YAML frontmatter
-
-```yaml
----
-date: 2026-07-08
-status: seedling
-tags:
-  type: idea
-  topic: tech
+  type: note
+  topic: [tech]
   priority: medium
 ---
 ```
 
-## Правила
-- Использовать только теги из этого словаря
-- Не создавать новые теги без согласования
-- Минимум 1 тег `type` и 1 тег `topic` обязательны
-- `priority` опционален, по умолчанию `medium`
+- `tags.type`: single value from the **type** vocabulary below (required).
+- `tags.topic`: YAML list of 1 or more values from the **topic** vocabulary below (required).
+- `tags.priority`: single value from the **priority** vocabulary below (optional, defaults to `medium`).
+
+## Vocabulary Axes
+
+### `type` (Note Type)
+| Tag | When to Use |
+|---|---|
+| `idea` | Idea, thought, rough concept |
+| `note` | Processed note, summary, distilled knowledge |
+| `task` | Actionable task or next step |
+| `meeting` | Meeting notes or transcript summary |
+| `reference` | External link, quote, or template reference |
+| `reflection` | Personal reflection or journal entry |
+| `log` | Daily or project process log |
+
+### `topic` (Topic List)
+| Tag | When to Use |
+|---|---|
+| `clients` | Client projects |
+| `creative` | Creative work and content |
+| `tech` | Technology, code, tools |
+| `business` | Business, strategy, finances |
+| `health` | Health, fitness, nutrition |
+| `learning` | Learning, books, courses |
+| `personal` | Personal, family, relationships |
+
+### `priority` (Optional)
+`urgent`, `high`, `medium` (default), `low`.
+
+## Promoting From `inbox/` to `notes/`
+When moving a raw captured file from `./individual/inbox/` to `./individual/notes/`:
+1. Ensure `tags.type` and `tags.topic` strictly match this vocabulary.
+2. Advance `status` from `seedling` to `growing` or `evergreen` as the note matures.
+3. Add 1–3 relevant `[[wiki-style links]]` to related notes where useful.

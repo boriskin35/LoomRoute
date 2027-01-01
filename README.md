@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/45663fa1-9ee0-4951-96d8-84d45768ec82
 
 - **Two spaces out of the box:** starts clean with `work/` (projects) and `individual/` (personal notes and second brain). Add your own environments for clients, video production, websites, learning, or anything else using the built-in guide.
 - **Structured project boundaries:** routing selects one active project or client folder and loads only its rules, helping reduce accidental context mix-ups between spaces.
-- **Switch AI mid-task without starting over:** when one agent hits a usage limit, it saves a short local handoff checkpoint (`checkpoint` / `resume`) with SHA-256 file change detection and secret filtering — open another AI and pick right up.
+- **Switch AI mid-task without starting over:** after each milestone or before switching tools, the agent saves a short local handoff checkpoint (`checkpoint` / `resume`) with SHA-256 file change detection and secret filtering — open another AI and continue from the last saved revision (LoomRoute does not intercept sudden provider limit cutoffs automatically).
 - **100% local, zero dependencies:** plain Markdown + Python 3.13+ standard library only. Works on Windows, macOS, and Linux.
 
 ---
@@ -60,11 +60,11 @@ Full list and CLI commands (`route`, `recent`, `resume`, `checkpoint`, `agents`)
 
 ## Bilingual Repository / Двуязычный репозиторий
 
-Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russian (see [README.RU.md](./README.RU.md)). You can remove the language you do not need:
-- **English only:** delete `README.RU.md`, `docs/USAGE.RU.md`, `docs/ARCHITECTURE.RU.md`, and `docs/METHOD_KARPATI.RU.md`.
-- **Russian only:** delete `README.md`, `docs/USAGE.md`, `docs/ARCHITECTURE.md`, and `docs/METHOD_KARPATI.md`, then rename `*.RU.md` to `*.md`.
+Documentation files (`README*.md`, `docs/*.md`) are provided in English and Russian (see [README.RU.md](./README.RU.md)). We recommend keeping both sets intact; if you remove one language, also update the cross-language links inside the remaining `README.md`:
+- **English only:** delete `README.RU.md`, `docs/USAGE.RU.md`, `docs/ARCHITECTURE.RU.md`, and `docs/METHOD_KARPATI.RU.md`, then remove the `*.RU.md` links in `README.md`.
+- **Russian only:** delete `README.md`, `docs/USAGE.md`, `docs/ARCHITECTURE.md`, and `docs/METHOD_KARPATI.md`, rename `*.RU.md` to `*.md`, and update links in the renamed `README.md` from `*.RU.md` to `*.md`.
 
-> **Important:** Functional files (`AGENTS.md`, `CLAUDE.md`, `registry.md`, `skills/*`, `templates/*`) are in English only. Keep them intact.
+> **Important:** Functional files (`AGENTS.md`, `CLAUDE.md`, `registry.md`, `skills/*`, `templates/*`) are maintained in English. Keep them intact.
 
 ---
 
@@ -129,6 +129,7 @@ To connect a custom CLI agent, copy `skills/agents.local.json.example` to `skill
 - **Method Karpati:** [docs/METHOD_KARPATI.md](./docs/METHOD_KARPATI.md) (Russian: [docs/METHOD_KARPATI.RU.md](./docs/METHOD_KARPATI.RU.md)) — work packets (`brief.md` + `checks.md`).
 - **Handoff Memory Spec:** [skills/memory.md](./skills/memory.md)
 - **Command Catalogue:** [skills/commands.md](./skills/commands.md)
+- **Accessibility Statement:** [.github/ACCESSIBILITY.md](./.github/ACCESSIBILITY.md)
 - **Changelog:** [CHANGELOG.md](./CHANGELOG.md)
 
 ---

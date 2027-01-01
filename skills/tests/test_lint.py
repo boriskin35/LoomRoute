@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -299,6 +300,100 @@ class LintTest(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertNotIn("Traceback", proc.stderr)
         self.assertIn("_heads", proc.stdout)
+
+    def test_n05_audit_reads_each_checkpoint_revision_once(self):
+        import loomroute_memory as memory
+
+        ws = self._copy_workspace()
+        payload = {"revision": 0, "agent": "Codex", "done": "v1", "checked": "ok", "next": "n", "files": []}
+        memory.save(ws, "work", payload)
+        memory.save(ws, "work", {**payload, "revision": 1, "done": "v2"})
+        memory.save(ws, "work", {**payload, "revision": 2, "done": "v3"})
+
+        calls = []
+        orig_read = memory._read_version
+
+        def counted(*args, **kwargs):
+            calls.append(args[0].name)
+            return orig_read(*args, **kwargs)
+
+        with patch.object(memory, "_read_version", side_effect=counted):
+            self.assertEqual(lint.audit(ws), [])
+        self.assertEqual(len(calls), 3)
+
+    def test_n06_os_junk_files_in_root_warn_only_while_stray_files_fail(self):
+        ws = self._copy_workspace()
+        for junk in (".DS_Store", "Thumbs.db", "Desktop.ini"):
+            (ws / junk).write_bytes(b"junk")
+        self.assertEqual(lint.audit(ws), [])
+
+        proc = subprocess.run(
+            [sys.executable, "-B", "-X", "utf8", str(ws / "skills/loomroute_lint.py")],
+            cwd=str(ws),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("WARNING:", proc.stdout)
+        self.assertIn(".DS_Store", proc.stdout)
+
+        (ws / "stray-work.txt").write_text("oops", encoding="utf-8")
+        errors = lint.audit(ws)
+        self.assertTrue(any("Unexpected file in root: stray-work.txt" in e for e in errors))
+
+    def test_n01_n02_z35_repo_utf8_no_bom_links_and_github_yaml_valid(self):
+        # N02: Every text source/doc/config file in the repo is valid UTF-8 with NO BOM
+        skip = {".git", "node_modules", "__pycache__"}
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            dirnames[:] = [d for d in dirnames if d not in skip]
+            for fname in filenames:
+                p = Path(dirpath) / fname
+                if p.suffix.lower() in {".md", ".py", ".ps1", ".sh", ".json", ".yml", ".yaml"} or fname in {
+                    "LICENSE",
+                    ".gitignore",
+                    ".gitattributes",
+                }:
+                    raw = p.read_bytes()
+                    rel = p.relative_to(ROOT).as_posix()
+                    self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"UTF-8 BOM found in {rel}")
+                    raw.decode("utf-8")
+
+        # N01: Every local relative Markdown link in README/docs/skills resolves to an existing file
+        md_roots = [
+            ROOT / "README.md",
+            ROOT / "README.RU.md",
+            *(ROOT / "docs").glob("*.md"),
+            *(ROOT / "skills").glob("*.md"),
+            *(ROOT / "work/skills").glob("*.md"),
+            *(ROOT / "individual/skills").glob("*.md"),
+        ]
+        link_re = re.compile(r"\]\((\.[^)#]+?)\)")
+        for md in md_roots:
+            text = md.read_text(encoding="utf-8")
+            for target in link_re.findall(text):
+                if "<" in target or ">" in target:
+                    continue
+                resolved = (md.parent / target).resolve()
+                self.assertTrue(
+                    resolved.exists(),
+                    f"Broken relative link '{target}' in {md.relative_to(ROOT).as_posix()}",
+                )
+
+        # Z35: Validate .github YAML files if PyYAML is available, and ensure no unquoted colon errors
+        gh_dir = ROOT / ".github"
+        if gh_dir.is_dir():
+            yaml_files = list(gh_dir.rglob("*.yml")) + list(gh_dir.rglob("*.yaml"))
+            try:
+                import yaml  # type: ignore
+            except ImportError:
+                yaml = None
+            for yf in yaml_files:
+                content = yf.read_text(encoding="utf-8")
+                self.assertTrue(content.strip(), f"Empty YAML file: {yf}")
+                if yaml is not None:
+                    parsed = yaml.safe_load(content)
+                    self.assertIsInstance(parsed, dict, f"Invalid YAML mapping in {yf}")
 
 
 if __name__ == "__main__":

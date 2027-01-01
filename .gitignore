@@ -15,7 +15,8 @@ individual/logs/Active_Projects/*
 
 # Personal Second Brain & Core Context (keep tracked templates/examples only)
 individual/MEMORY.md
-individual/01_Core_Context/*.md
+individual/01_Core_Context/*
+individual/01_Core_Context/**
 !individual/01_Core_Context/_README.md
 !individual/01_Core_Context/*.example.md
 individual/inbox/*

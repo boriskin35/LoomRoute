@@ -1,53 +1,40 @@
 # Skill: Deploy to Vercel
 
 ## Purpose
-Deploy the current project to Vercel for production hosting.
+Deploy a web project inside `work/` to Vercel after verification and explicit user approval.
 
 ## When to Use
 - Project is ready for production deployment
 - User explicitly requests Vercel deployment
-- All checks in `checks.md` pass
+- Verification checklist (`checks.md`) is complete
 
 ## Prerequisites
-- Vercel CLI installed (`npm i -g vercel`)
-- Vercel account authenticated (`vercel login`)
-- Project configured for Vercel (vercel.json or framework detection)
+- Vercel CLI installed (`npm i -g vercel`) and authenticated (`vercel login`)
+- Project configured for Vercel (`vercel.json` or supported framework)
 
 ## Algorithm
 
-### 1. Pre-flight Check
-- [ ] Verify all items in `checks.md` are marked as `pass`
-- [ ] Ensure no secrets/credentials are hardcoded in the codebase
-- [ ] Verify `.env` file exists and contains required variables
-- [ ] Confirm user approval for production deployment
+### 1. Pre-flight Check (Before Archiving `checks.md`)
+- [ ] Run and verify all items in `checks.md` are `pass` (or `skipped` with explicit approved reason). Keep `checks.md` available until deployment finishes, or reference the archived copy under `./archive/<owner>/...` if already archived.
+- [ ] Confirm no secrets or credentials are hardcoded in tracked files.
+- [ ] **If the project requires environment variables**, confirm the needed variables are configured in Vercel (do not require a local `.env` file when the project does not use environment variables).
+- [ ] Obtain **separate explicit user approval** for production deployment (`--prod`), showing the project folder and target environment.
 
-### 2. Environment Setup
-- [ ] Check if `vercel.json` exists in project root
-- [ ] If not, create basic configuration or use framework detection
-- [ ] Verify environment variables are configured in Vercel dashboard
+### 2. Build & Preview
+- [ ] Run local build checks in `./<owner>/` (and optionally a preview deploy via `vercel` before production).
 
 ### 3. Deploy
-- [ ] Run `vercel --prod` in the project directory
-- [ ] Wait for deployment to complete
-- [ ] Capture the deployment URL from output
+- [ ] From inside `./<owner>/`, run `vercel --prod`.
+- [ ] Capture the live deployment URL from command output.
 
 ### 4. Post-deploy Verification
-- [ ] Open the deployment URL in browser
-- [ ] Verify all pages/routes work correctly
-- [ ] Check that environment variables are accessible
-- [ ] Test critical functionality (forms, API calls, etc.)
+- [ ] Verify live pages, assets, and critical flows (forms, API endpoints if any).
 
-### 5. Documentation
-- [ ] Update project README with deployment URL
-- [ ] Log deployment in `./individual/logs/Active_Projects/<project-name>.md`
-
-## ACI (Poka-yoke)
-- Never deploy without explicit user confirmation
-- Always verify no secrets are in the codebase before deployment
-- Use `--prod` flag only for production deployments
-- Keep deployment URLs in project documentation
+### 5. Documentation & Handoff
+- [ ] Update the project's `README.md` with the deployment URL (inside `./<owner>/`).
+- [ ] Save a handoff `checkpoint` for `<owner>` recording the deployment URL and checks.
+- [ ] Optional: to also append a human log under `./individual/logs/Active_Projects/<owner-slug>.md` (replace `/` with `__`, e.g. `work__client-a__site.md` to avoid name collisions), re-route to `individual/logs` from the root with explicit approval.
 
 ## Guardrails
-- Never force push to production
-- Always have a rollback plan
-- Test in preview mode first if uncertain
+- Never deploy to production without explicit user approval.
+- Keep a rollback plan via Vercel deployments history.

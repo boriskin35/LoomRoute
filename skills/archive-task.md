@@ -4,9 +4,10 @@
 Archive `brief.md` and `checks.md` of a completed task into `./archive/` to keep the active project folder clean.
 
 ## Algorithm
-1. **Verify Readiness:**
-   - Every item in `checks.md` must be marked `pass`.
-   - If any item is `fail` or unchecked, stop and notify the user.
+1. **Verify Readiness & Deploy Order:**
+   - Every row in `checks.md` must have status `pass`, or `skipped` **only** when explicitly justified in `Notes` and accepted by the user.
+   - If any row has an empty status or `fail`, stop and notify the user.
+   - If the user also plans to deploy this release (`deploy vercel` / `deploy surge`), finish deployment verification **before** archiving `checks.md` (or provide the archived `checks.md` path to the deploy skill).
 
 2. **Define Collision-Safe Destination:**
    - Sources: `./<env>/<project>/brief.md` and `checks.md`

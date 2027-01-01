@@ -773,6 +773,24 @@ class MemoryTest(unittest.TestCase):
         self.assertEqual(len(healthy), 1)
         self.assertEqual(healthy[0]["owner"], self.owner)
         self.assertEqual(len(broken), 1)
+        # N08: Readable owner name is surfaced alongside key in both recent() and verify_store()
+        self.assertEqual(broken[0]["owner"], self.other)
+        self.assertIn(self.other, broken[0]["error"])
+        errs = memory.verify_store(self.root)
+        self.assertTrue(any(self.other in e for e in errs), f"Expected readable owner in {errs}")
+
+    def test_n08_unidentifiable_corrupt_key_explains_how_to_inspect(self):
+        base = self.logs / "loomroute-v1"
+        orphan_key = "b" * 64
+        v1 = base / orphan_key / "000000000001"
+        v1.mkdir(parents=True)
+        (v1 / "summary.json").write_text("{corrupt", encoding="utf-8")
+        rows = memory.recent(self.root)
+        self.assertEqual(len(rows), 1)
+        self.assertIn(orphan_key, rows[0]["error"])
+        self.assertIn("loomroute-v1/", rows[0]["error"])
+        errs = memory.verify_store(self.root)
+        self.assertTrue(any(orphan_key in e and "loomroute-v1/" in e for e in errs))
 
     def test_secret_filter_avoids_plain_english_token_false_positive(self):
         meta = self.save(done="Token: refreshed successfully")

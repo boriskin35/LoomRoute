@@ -12,3 +12,4 @@ Example row (create `work/my-app/` first, then paste this line directly under th
 
 Valid types: `project`, `client`, `tool`, `section`, `file`, `product`, `training`, `template`.
 Entries typed `product`, `training`, or `template` keep their own internal instructions isolated (`Guides` must be `-`).
+Note: `work/registry.md` is tracked in Git — use non-sensitive project/client labels (or keep your fork private) and review `git status --short` before pushing.

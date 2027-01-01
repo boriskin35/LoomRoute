@@ -1,46 +1,41 @@
-# [БРИФ] Название задачи
+# [BRIEF] Task Title
 
-## 0. Видение проекта
-*Краткое описание проекта (1-3 предложения): что делаем, для кого, зачем.*
-* __FILL_FROM_USER__
+## 0. Project Vision
+*Short summary (1-3 sentences): what we are building, for whom, and why.*
+- `__FILL_FROM_USER__`
 
-## 1. Главная цель
-*Зачем мы делаем эту задачу? Какой бизнес-эффект или практическую пользу мы хотим получить?*
-* __FILL_FROM_USER__ (например: Развернуть сайт-визитку для клиента Готова с формой обратной связи)
+## 1. Primary Goal
+*What practical outcome should this task deliver?*
+- `__FILL_FROM_USER__` (example: Launch a landing page with a working contact form)
 
-## 2. Контекст задачи
-*Какова текущая ситуация? Какая целевая аудитория? Какие вводные данные у нас есть?*
-* __FILL_FROM_USER__ (например: У клиента есть готовый домен на Surge, дизайн-система описана в style.css)
+## 2. Context
+*Current state, target audience, and constraints.*
+- `__FILL_FROM_USER__`
 
-## 3. Ожидаемый результат
-*Что конкретно должно быть сделано и в каком формате?*
-* __FILL_FROM_USER__ (например: Полностью сверстанный index.html с работающей формой, отправляющей данные на Web3Forms)
-* Отсутствие "ИИ-слопа" (лишних приветственных фраз, комментариев вида `// тут ваш код` или недописанных заглушек).
+## 3. Expected Result
+*Exact deliverables and acceptance criteria.*
+- `__FILL_FROM_USER__`
+- No placeholder stubs (`// TODO`, `// insert code here`) left in finished files.
 
-## 4. Требования и структура
-*Пошаговый план реализации или структура выходного файла/компонента.*
-1. __FILL_FROM_USER__
-2. __FILL_FROM_USER__
+## 4. Requirements & Structure
+1. `__FILL_FROM_USER__`
+2. `__FILL_FROM_USER__`
 
-## 5. Технические решения
-*Ключевые технические решения: фронтенд, бэкенд, деплой, инструменты.*
-* **Фронтенд:** __FILL_FROM_USER__ (например: HTML/CSS, React, Vue)
-* **Бэкенд:** __FILL_FROM_USER__ (например: Node.js, Python, без бэкенда)
-* **Деплой:** __FILL_FROM_USER__ (например: Vercel, Surge, локально)
-* **Инструменты:** __FILL_FROM_USER__ (например: Git, npm, Python)
+## 5. Technical Choices
+- **Stack / Frontend:** `__FILL_FROM_USER__`
+- **Backend / Storage:** `__FILL_FROM_USER__`
+- **Deployment / Hosting:** `__FILL_FROM_USER__`
 
-## 6. Границы и запреты
-*Чего делать категорически нельзя? Какие файлы трогать запрещено?*
-* **ЗАПРЕЩЕНО:** Использовать внешние JS-библиотеки без согласования.
-* **ЗАПРЕЩЕНО:** Менять файлы в соседних директориях проектов других клиентов.
-* __FILL_FROM_USER__
+## 6. Boundaries & Prohibitions
+*What must NOT be touched or changed?*
+- **FORBIDDEN:** Modifying files in sibling projects outside the active owner folder.
+- **FORBIDDEN:** Adding unapproved external dependencies.
+- `__FILL_FROM_USER__`
 
-## 7. Риски
-*Что может пойти не так? Какие угрозы для задачи?*
-* __FILL_FROM_USER__ (например: Заказчик может изменить ТЗ на лету, интеграция с API может упасть)
+## 7. Risks
+- `__FILL_FROM_USER__`
 
-## 8. Критерии приемки (Definition of Done)
-*Список условий, при которых задача считается полностью выполненной:*
-- [ ] Все изменения протестированы локально.
-- [ ] Пройдена проверка по чек-листу из файла `checks.md`.
-- [ ] Код не содержит временных комментариев и заглушек.
+## 8. Definition of Done
+- [ ] All changes verified locally.
+- [ ] Every check in `checks.md` is marked `pass` (or `skipped` with an approved reason).
+- [ ] No secrets, debug leftovers, or placeholder stubs remain.

@@ -1,4 +1,4 @@
-﻿# Launch any configured CLI agent from the LoomRoute root or any registered project folder.
+# Launch any configured CLI agent from the LoomRoute root or any registered project folder.
 # Configure built-in agents in skills/agents.json and personal overrides in skills/agents.local.json.
 [CmdletBinding()]
 param(

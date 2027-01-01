@@ -836,6 +836,31 @@ def _collect_all_keys(base: Path) -> tuple[set[str], dict[str, dict], list[str]]
     return keys, legacy_heads, errors
 
 
+def _best_effort_owner(base: Path, key: str, legacy_heads: dict[str, dict]) -> str | None:
+    """Return a readable owner path for diagnostics when available without raising (N08)."""
+    for reader in (_read_owner_head, _read_owner_txn):
+        try:
+            rec = reader(base, key)
+            if rec and isinstance(rec.get("owner"), str) and rec["owner"]:
+                return rec["owner"]
+        except (OSError, ValueError):
+            pass
+    lhead = legacy_heads.get(key)
+    if lhead and isinstance(lhead.get("owner"), str) and lhead["owner"]:
+        return lhead["owner"]
+    folder = base / key
+    try:
+        if folder.is_dir() and not folder.is_symlink():
+            versions = _versions(folder)
+            if versions:
+                meta, _, _, _, _ = _summary(versions[-1])
+                if isinstance(meta.get("owner"), str) and meta["owner"]:
+                    return meta["owner"]
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def verify_store(root: Path) -> list[str]:
     """Read-only verification of every owner's full checkpoint history, head pointers, and pending txns."""
     try:
@@ -861,7 +886,14 @@ def verify_store(root: Path) -> list[str]:
                     recover=False,
                 )
         except (OSError, TimeoutError, ValueError) as exc:
-            errors.append(f"Handoff history error in {key}: {exc}")
+            known_owner = _best_effort_owner(base, key, legacy_heads)
+            if known_owner:
+                errors.append(f"Handoff history error for '{known_owner}' ({key[:12]}): {exc}")
+            else:
+                errors.append(
+                    f"Handoff history error in key {key}: {exc} "
+                    f"(inspect individual/logs/Active_Projects/loomroute-v1/{key}/)"
+                )
 
     return errors
 
@@ -1003,35 +1035,46 @@ def recent(root: Path) -> list[dict]:
 
     for key in sorted(keys):
         folder = base / key
+        known_owner: str | None = None
         try:
             with _owner_lock(base, key, shared=True, create=False):
                 head = _read_owner_head(base, key)
                 if head is None:
                     head = legacy_heads.get(key)
+                if head and head.get("owner"):
+                    known_owner = head["owner"]
                 txn = _read_owner_txn(base, key)
+                if txn and txn.get("owner") and known_owner is None:
+                    known_owner = txn["owner"]
 
                 if not folder.exists():
                     if head is not None:
+                        label = head.get("owner") or key
                         rows.append(
                             {
-                                "owner": head.get("owner") or key,
+                                "owner": label,
+                                "key": key,
                                 "agent": "CORRUPTED",
                                 "revision": -1,
                                 "updated": "",
                                 "error": (
-                                    f"Missing checkpoint history directory for expected revision {head['revision']}."
+                                    f"Missing checkpoint history directory for '{label}' "
+                                    f"(key {key[:12]}, expected revision {head['revision']})."
                                 ),
                             }
                         )
                     elif txn is not None:
+                        label = txn.get("owner") or key
                         rows.append(
                             {
-                                "owner": txn.get("owner") or key,
+                                "owner": label,
+                                "key": key,
                                 "agent": "CORRUPTED",
                                 "revision": -1,
                                 "updated": "",
                                 "error": (
-                                    f"Pending checkpoint transaction without history directory (revision {txn['revision']})."
+                                    f"Pending checkpoint transaction for '{label}' without history directory "
+                                    f"(key {key[:12]}, revision {txn['revision']})."
                                 ),
                             }
                         )
@@ -1046,6 +1089,7 @@ def recent(root: Path) -> list[dict]:
 
                 meta, _, summary_sha, _, sv = _summary(versions[-1])
                 display_owner = meta["owner"]
+                known_owner = display_owner
                 if head is not None and head.get("owner") is not None and head["owner"] != display_owner:
                     raise ValueError(_CORRUPT)
                 if txn is not None:
@@ -1054,12 +1098,14 @@ def recent(root: Path) -> list[dict]:
                     rows.append(
                         {
                             "owner": display_owner,
+                            "key": key,
                             "agent": "CORRUPTED",
                             "revision": -1,
                             "updated": "",
                             "error": (
                                 f"Interrupted checkpoint transaction for '{display_owner}' "
-                                f"(revision {txn['revision']}). Run resume '{display_owner}' to recover."
+                                f"(key {key[:12]}, revision {txn['revision']}). "
+                                f"Run resume '{display_owner}' to recover."
                             ),
                         }
                     )
@@ -1072,13 +1118,23 @@ def recent(root: Path) -> list[dict]:
 
                 rows.append(meta)
         except (OSError, TimeoutError, ValueError) as exc:
+            if known_owner is None:
+                known_owner = _best_effort_owner(base, key, legacy_heads)
+            if known_owner:
+                err_msg = f"{exc} (owner: '{known_owner}', key: {key[:12]})"
+            else:
+                err_msg = (
+                    f"{exc} (unidentified store key {key}; inspect "
+                    f"individual/logs/Active_Projects/loomroute-v1/{key}/ or match sha256(owner_path))"
+                )
             rows.append(
                 {
-                    "owner": key,
+                    "owner": known_owner or key,
+                    "key": key,
                     "agent": "CORRUPTED",
                     "revision": -1,
                     "updated": "",
-                    "error": str(exc),
+                    "error": err_msg,
                 }
             )
 

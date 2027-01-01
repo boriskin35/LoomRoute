@@ -372,6 +372,8 @@ class GitPrivacyTest(unittest.TestCase):
             "individual/notes/personal.md",
             "individual/inbox/2027-01-01_secret.md",
             "individual/01_Core_Context/user-profile.md",
+            "individual/01_Core_Context/private-notes.txt",
+            "individual/01_Core_Context/nested/sub-profile.md",
             "individual/MEMORY.md",
             "work/.env.production",
         ]

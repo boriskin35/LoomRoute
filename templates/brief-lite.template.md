@@ -1,17 +1,13 @@
-# [БРИФ-LITE] Название задачи
+# [BRIEF-LITE] Task Title
 
-## 1. Что делаем?
-*Краткое описание задачи (1-2 предложения).*
-* __FILL_FROM_USER__
+## 1. Primary Goal
+*What we are doing and why (1-3 sentences).*
+- `__FILL_FROM_USER__`
 
-## 2. Зачем?
-*Какую пользу это принесёт?*
-* __FILL_FROM_USER__
+## 2. Expected Result
+*Concrete deliverables and acceptance criteria.*
+- `__FILL_FROM_USER__`
 
-## 3. Какой результат?
-*Что конкретно должно быть сделано?*
-* __FILL_FROM_USER__
-
-## 4. Чего нельзя делать?
-*Главные ограничения (1-3 пункта).*
-* __FILL_FROM_USER__
+## 3. Boundaries & Prohibitions
+*Key constraints and files that must NOT be changed (1-3 items).*
+- `__FILL_FROM_USER__`

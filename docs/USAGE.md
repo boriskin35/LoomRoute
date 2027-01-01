@@ -89,6 +89,8 @@ For any agent not listed in `agents.json` (new tools, web chats, or GUI apps wit
 
 Paste the printed prompt as the first message in your agent chat.
 
+> **Note:** The `--print` prompt references local folder paths and Python commands, so it works in AI agents/IDEs that have access to your local workspace and terminal. If you use a cloud web chat without local access, paste a brief manual summary without private local paths or credentials.
+
 ---
 
 ## 3. Daily Routing & Project Registry
@@ -215,6 +217,7 @@ In v2.0.2, personal Second Brain files (`individual/MEMORY.md`, `individual/01_C
    ```
 3. After reviewing the list, stop tracking personal files **without deleting them locally** using `git rm --cached <path>` (only for files you want to keep private).
 4. If sensitive data was ever pushed to a public remote repository earlier, rotate any exposed credentials and evaluate Git history cleanup separately — never rewrite history automatically without a verified backup.
+5. **Client materials & registries:** Workspace files like `work/registry.md`, `brief.md`, and `checks.md` are tracked if you commit your workspace to Git. Always inspect `git status` and `git diff --cached --name-only` before pushing, and keep real client names or private project repos in a **private** repository rather than a public fork.
 
 ### Memory Migration (v2.0.0 / v2.0.1 -> v2.0.2)
 - Existing v2.0.0 checkpoints remain readable and automatically chain into v2.0.2 on the next `checkpoint`.

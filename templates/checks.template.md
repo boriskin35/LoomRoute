@@ -1,21 +1,18 @@
-# [ПРОВЕРКИ] Чек-лист оценки качества для задачи: [Название]
+# [CHECKS] Verification Checklist: [Task Title]
 
-Этот чек-лист используется агентом для валидации результата перед демонстрацией пользователю. Агент обязан заполнить данный файл, выставив оценки `pass`, `fail` или `notes` по каждому пункту.
+Fill in every row with the exact check performed, expected vs actual result, and status (`pass`, `fail`, or `skipped`).
 
-## Таблица проверок
+## Verification Table
 
-| № | Проверка | Статус (pass / fail / notes) | Заметки / Что исправить |
-|---|---|---|---|
-| 1 | Соответствие всем пунктам из раздела "Ожидаемый результат" в `brief.md` | | |
-| 2 | Отсутствие ИИ-заглушек (`// TODO`, `// Write your code here`) | | |
-| 3 | Соответствие ACI: использование только относительных путей (без жестко прописанных абсолютных путей) | | |
-| 4 | Чистота кода: отсутствие неиспользуемых переменных и импортов | | |
-| 5 | Работоспособность: отсутствие синтаксических ошибок, проект билдится | | |
-| 6 | Соблюдение всех запретов из раздела "Границы и запреты" в `brief.md` | | |
+| ID | Action / Command | Expected Result | Actual Result | Status (`pass` / `fail` / `skipped`) | Notes |
+|---|---|---|---|---|---|
+| 1 | Compare deliverables against "Expected Result" in `brief.md` | Every deliverable matches the brief | | | |
+| 2 | Search changed files for placeholder stubs (`TODO`, `FIXME`, empty bodies) | Zero unresolved stubs | | | |
+| 3 | Check paths and config references | Relative to workspace root (`./`), no hardcoded personal paths | | | |
+| 4 | Run linter / syntax / unit test command (`<command>`) | Exit code 0, zero failures | | | |
+| 5 | Verify "Boundaries & Prohibitions" in `brief.md` | No prohibited files or sibling projects modified | | | |
 
-## Действия при статусе `fail`
-Если хотя бы одна проверка имеет статус **fail**:
-1. Агент обязан остановить выполнение интеграции.
-2. Локализовать проблему и написать причину сбоя в колонку "Заметки".
-3. Сформулировать точечный план исправления.
-4. Выполнить исправления и повторно запустить валидацию, пока все статусы не станут **pass**.
+## Status Rules
+- **`pass`**: Check executed and verified against the expected result.
+- **`fail`**: Check failed — stop archiving/deploying, record the cause in `Notes`, fix the issue, and re-run until `pass`.
+- **`skipped`**: Allowed **only** when a check does not apply to the task (or platform) and the reason is explicitly documented in `Notes` and accepted by the user. An empty status or any `fail` blocks archiving and production deployment.

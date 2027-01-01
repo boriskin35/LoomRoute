@@ -20,6 +20,8 @@ ALLOWED_ROOT_FILES = {
     ".gitattributes",
 }
 
+OS_JUNK_FILES = {".DS_Store", "Thumbs.db", "Desktop.ini"}
+
 REQUIRED_CORE_FILES = (
     "AGENTS.md",
     "CLAUDE.md",
@@ -135,6 +137,8 @@ def audit(root: Path) -> list[str]:
             problems.append(f"Path redirection (symlink/junction) is not allowed: {item.name}")
             continue
         if item.is_file() and item.name not in ALLOWED_ROOT_FILES:
+            if item.name in OS_JUNK_FILES:
+                continue
             problems.append(f"Unexpected file in root: {item.name}")
 
     # 2. Load catalog & agent profiles independently (Z36: continue independent checks if catalog fails)
@@ -280,7 +284,7 @@ def audit(root: Path) -> list[str]:
     if checks_text is not None and "использование только абсолютных путей" in checks_text:
         problems.append("templates/checks.template.md still demands absolute paths")
 
-    # 11. Full handoff memory integrity (strictly read-only: never mutates _heads/ or .txn during lint)
+    # 11. Full handoff memory integrity (strictly read-only; verify_store checks every revision once — N05)
     try:
         problems.extend(loomroute_memory.verify_store(root))
     except (OSError, TimeoutError, ValueError) as exc:
@@ -291,8 +295,7 @@ def audit(root: Path) -> list[str]:
                 if "error" in meta:
                     problems.append(meta["error"])
                     continue
-                owner = catalog.owner(meta["owner"])
-                loomroute_memory.load(root, owner, recover=False)
+                catalog.owner(meta["owner"])
         except (OSError, TimeoutError, ValueError) as exc:
             problems.append(str(exc))
 
@@ -301,6 +304,9 @@ def audit(root: Path) -> list[str]:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
+    for item in sorted(ROOT.iterdir(), key=lambda p: p.name):
+        if item.is_file() and item.name in OS_JUNK_FILES:
+            print(f"  WARNING: OS metadata file in root (ignored by Git): {item.name}")
     errors = audit(ROOT)
     for error in errors:
         print("  ERROR:", error)

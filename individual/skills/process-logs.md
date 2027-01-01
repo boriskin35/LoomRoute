@@ -1,75 +1,77 @@
-# Skill: Process Logs — Логирование процесса
+# Skill: Process Logs
 
 ## Purpose
-Записывать что было сделано, какие инсайты получены, и что планируется дальше. Обеспечивает непрерывность между сессиями.
+Record daily progress, insights, blockers, and human-readable project status logs for continuity across sessions.
 
-## Когда применять
-- В конце рабочей сессии
-- После завершения задачи
-- Когда нужно "запомнить день"
-- При запросе "что делал?", "что было?"
-
-## Структура логов
-
+## Structure
 ```
 ./individual/logs/
-├── Daily_Insights/     — дневные логи (YYYY-MM-DD.md)
-├── Active_Projects/    — статусы проектов (project-name.md)
-└── _README.md          — описание структуры
+├── Daily_Insights/     — daily logs (YYYY-MM-DD.md)
+├── Active_Projects/    — project status logs (<owner-slug>.md) + loomroute-v1/ handoff store
+└── _README.md          — folder overview
 ```
 
-## Формат дневного лога
-
-Файл: `./individual/logs/Daily_Insights/<YYYY-MM-DD>.md`
+## Daily Log Format
+File: `./individual/logs/Daily_Insights/<YYYY-MM-DD>.md`
 
 ```markdown
 ---
 date: YYYY-MM-DD
-type: daily-log
+updated: YYYY-MM-DD
+status: growing
+tags:
+  type: log
+  topic: [personal]
+  priority: medium
 ---
 
-# Дневной лог — <дата>
+# Daily Log — <YYYY-MM-DD>
 
-## Что сделано
-- [задача 1] — результат
-- [задача 2] — результат
+## Completed
+- [task 1] — outcome
 
-## Инсайты
-- Наблюдение или вывод
+## Insights
+- Key observation or decision
 
-## Блокеры
-- Что помешало (если есть)
+## Blockers
+- What slowed progress (if any)
 
-## План на завтра
-- Что планируется
+## Next
+- Planned next steps
 ```
 
-## Формат лога проекта
+## Project Log Format (Collision-Free Owner Slug)
+To prevent name collisions between identically named folders across different clients or environments (for example, `work/client-a/site` vs `work/client-b/site`), derive the filename from the **full registered owner path**, replacing `/` with `__`:
 
-Файл: `./individual/logs/Active_Projects/<project-name>.md`
+File: `./individual/logs/Active_Projects/<owner-slug>.md` (example: `work__client-a__site.md`)
 
 ```markdown
 ---
-project: <name>
+owner: work/client-a/site
+date: YYYY-MM-DD
 updated: YYYY-MM-DD
-type: project-log
+status: growing
+tags:
+  type: log
+  topic: [tech]
+  priority: medium
 ---
 
-# <Название проекта>
+# Project Log — work/client-a/site
 
-## Текущий статус
-- Этап: ...
-- Прогресс: ...
+## Current Status
+- Stage: ...
+- Progress: ...
 
-## Последние изменения
-- <дата> — что изменено
+## Recent Changes
+- <YYYY-MM-DD> — summary
 
-## Следующие шаги
-- Что делать дальше
+## Next Steps
+- ...
 ```
 
-## Правила
-- Обновлять `updated` при каждой правке
-- Не удалять старые логи (архивировать при необходимости)
-- Использовать теги из `./individual/skills/tag-vocabulary.md`
-- При важных решениях или изменениях проекта обновлять `./individual/MEMORY.md`
+## Rules
+- Update `updated` on every edit.
+- Use tags from `./individual/skills/tag-vocabulary.md`.
+- Never store passwords, API keys, or private credentials in logs.
+- Never delete old logs directly — archive them per `./skills/archive-task.md` if retiring a project.

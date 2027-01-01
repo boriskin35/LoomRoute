@@ -1,45 +1,37 @@
 # Skill: EOTOD — End Of Task, Open Doors
 
 ## Purpose
-Mandatory protocol for completing any task with artifacts. Guarantees that nothing stays "only in chat" and all results are accessible in the future.
+Protocol for wrapping up a task that produced authorized artifacts so nothing valuable stays only in chat.
 
 ## When to Use
-- Task with artifacts (files, code, documents) is completed
-- User says "done", "finished", "save it"
-- Before archiving a task
+- An authorized task with files, code, or documents is complete
+- User asks to wrap up or save results (`eotod`)
+- Before archiving a completed task
+
+> **Read-only guard:** Under root `AGENTS.md`, EOTOD only writes files when the user authorized edits. On read-only inspection or audit tasks, output the summary block in chat without writing files.
 
 ## Protocol (3 Steps)
 
-### Step 1: Distribute Artifacts
-Place all results into the correct zones:
+### Step 1: Distribute Artifacts Within Scope
+Keep task artifacts inside the active owner folder first:
 
-| Artifact Type | Where to Save |
-|---------------|---------------|
-| Note / Insight | `./individual/notes/` |
-| Working draft | `./individual/inbox/` |
-| Finished code/tool | `./work/` or environment-specific folder |
-| External document | Ask the user |
+| Artifact Type | Target Location & Scope Rule |
+|---|---|
+| Finished code / docs for active project | Inside `./<active-owner>/` |
+| Handoff summary between agents | `checkpoint <active-owner>` (see `./skills/memory.md`) |
+| Personal note / reusable insight | Re-route from root to `individual/notes` or `individual/inbox` (with user confirmation if switching environments) |
+| External document | Ask the user for the exact target path |
 
-### Step 2: Write Summary Block
-At the end of the task, output:
-
-```
-## What I Saved
-- [filename](path) — description
-- [filename2](path2) — description
+### Step 2: Output Summary Block
+```markdown
+## What Was Saved
+- [filename](relative/path) — short description
 
 ## Open Doors
-- Something to do later
-- Dependencies or next steps
+- Remaining follow-ups, risks, or next steps
 ```
 
 ### Step 3: Verify
-- [ ] All artifacts saved to files (not only in chat)
-- [ ] File paths are correct and lead to the right zones
-- [ ] Summary block is output
-
-## Anti-patterns
-- NEVER leave valuable data only in chat
-- NEVER save to the workspace root (only to zones)
-- NEVER skip the summary block when artifacts exist
-- NEVER archive without distributing to zones first
+- [ ] All authorized artifacts saved inside the correct owner scope (never in the workspace root)
+- [ ] Cross-environment notes routed explicitly rather than written silently from another environment
+- [ ] Summary block output to the user
