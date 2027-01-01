@@ -48,6 +48,8 @@ def _resolve_full(path: Path) -> tuple[Path, list[str]]:
             break
         tail.append(cur.name)
         cur = parent
+    if _is_link_or_junction(cur) and not cur.exists():
+        raise ValueError(f"Broken symlink or junction in path ancestor: {cur}")
     resolved_ancestor = cur.resolve()
     new_parts = list(reversed(tail))
     full = resolved_ancestor.joinpath(*new_parts) if new_parts else resolved_ancestor
