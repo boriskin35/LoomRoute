@@ -2,7 +2,7 @@ name: LoomRoute CI
 
 on:
   push:
-    branches: [main, v2.0.3-dev]
+    branches: [main]
   pull_request:
     branches: [main]
 
