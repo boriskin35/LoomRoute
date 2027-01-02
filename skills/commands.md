@@ -34,7 +34,7 @@ Short commands to automate routine workflows. Type a command word directly in ch
 |---|---|---|
 | `note <text>` | Quickly capture a raw note into inbox | Run `./individual/skills/note-capture.md` |
 | `inbox` | Show recent raw incoming notes | List contents of `./individual/inbox/` |
-| `notes` | Browse processed notes in Second Brain | List contents of `./individual/notes/` |
+| `notes` | Show all notes and ideas (inbox and Second Brain) | List contents of `./individual/inbox/` and `./individual/notes/` with brief summaries |
 | `log` | Write a daily log entry | Run `./individual/skills/process-logs.md` |
 
 ## Cross-Agent CLI Commands
